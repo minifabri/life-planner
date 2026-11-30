@@ -1,4 +1,5 @@
 -- Verifica degli Amici (D77, incremento 42): funzioni e RLS di `connections`.
+-- (Gli id 3333… sono già usati da un account di prova del 9 ottobre: qui si usa 4444….)
 -- Crea utenti fittizi dentro una transazione e fa rollback alla fine: non lascia tracce.
 -- Ogni riga del risultato è "test | atteso | ottenuto"; tutte devono coincidere.
 begin;
@@ -82,9 +83,9 @@ insert into r (test, expected, result) values ('B sblocca', 'gone', public.respo
 -- Nasce l'account dell'email invitata: la richiesta di A si collega.
 reset role;
 insert into auth.users (id, email, aud, role, instance_id, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
-values ('33333333-3333-3333-3333-333333333333', 'amici-c@test.local', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', '{}', '{}', now(), now());
+values ('44444444-4444-4444-4444-444444444444', 'amici-c@test.local', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000', '{}', '{}', now(), now());
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
 insert into r (test, expected, result) values ('C trova la richiesta di A', 'incoming|amici-a@test.local', (select string_agg(kind || '|' || email, ',') from public.my_connections()));
 
 reset role;
