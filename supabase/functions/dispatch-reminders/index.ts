@@ -1,6 +1,6 @@
 // Edge Function: calcola e invia le notifiche push dovute (technical-design.md, 7.2).
 // Invocata ogni minuto da pg_cron (vedi migrazione cron_dispatch). Autenticazione: header x-cron-secret.
-// A ogni giro: 1) dallo stato di attività, eventi e medicine ricava le notifiche degli ultimi minuti e le registra
+// A ogni giro: 1) dallo stato di attività, eventi, medicine e richieste di amicizia ricava le notifiche degli ultimi minuti e le registra
 // in `reminders` (una chiave per notifica, così nessuna parte due volte); 2) invia ciò che è in attesa.
 // Le regole stanno in lib/reminders/plan.ts, impacchettato in plan.gen.js da `pnpm build:functions`.
 // Con { "dryRun": true } nel corpo risponde con ciò che registrerebbe, senza scrivere né inviare.
@@ -215,9 +215,40 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     doses = data ?? [];
   }
 
+  // Amici (D77): richieste ricevute ancora in attesa e richieste proprie accettate di recente. Il margine di un
+  // giorno copre l'invio spostato dalla fascia di silenzio; la chiave impedisce i doppioni.
+  const since = new Date(from.getTime() - DAY_MS).toISOString();
+  const { data: incoming, error: incomingError } = await db
+    .from("connections")
+    .select("id, requester_id, requester_email, created_at")
+    .eq("addressee_id", owner)
+    .eq("status", "pending")
+    .gte("created_at", since);
+  if (incomingError) throw new Error(incomingError.message);
+  const { data: accepted, error: acceptedError } = await db
+    .from("connections")
+    .select("id, addressee_id, addressee_email, responded_at")
+    .eq("requester_id", owner)
+    .eq("status", "accepted")
+    .gte("responded_at", since);
+  if (acceptedError) throw new Error(acceptedError.message);
+  type In = { id: string; requester_id: string; requester_email: string; created_at: string };
+  type Ok = { id: string; addressee_id: string; addressee_email: string; responded_at: string };
+  const others = [...(incoming ?? []).map((r: In) => r.requester_id), ...(accepted ?? []).map((r: Ok) => r.addressee_id)];
+  const names = new Map<string, string | null>();
+  if (others.length) {
+    const { data, error } = await db.from("profiles").select("owner_id, display_name").in("owner_id", others);
+    if (error) throw new Error(error.message);
+    for (const p of (data ?? []) as { owner_id: string; display_name: string | null }[]) names.set(p.owner_id, p.display_name);
+  }
+  const friends = {
+    incoming: (incoming ?? []).map((r: In) => ({ id: r.id, name: names.get(r.requester_id) ?? null, email: r.requester_email, at: r.created_at })),
+    accepted: (accepted ?? []).map((r: Ok) => ({ id: r.id, name: names.get(r.addressee_id) ?? null, email: r.addressee_email, at: r.responded_at })),
+  };
+
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: tasks ?? [], events: events ?? [], exceptions, medicines: medicines ?? [], doses },
+    { settings, name: display_name, tasks: tasks ?? [], events: events ?? [], exceptions, medicines: medicines ?? [], doses, friends },
     from,
     to,
   );

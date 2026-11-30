@@ -7,6 +7,7 @@ import { groupTasks } from "../tasks/classify";
 import { planMedicineReminders } from "../medicines/reminders";
 import { slotTimes } from "../medicines/schedule";
 import { eveningHeading, morningOverview } from "../today/overview";
+import { planFriendReminders, type FriendEvent } from "../sharing/friends";
 
 /**
  * Calcolo delle notifiche (technical-design.md, 7.2; Product Definition 5.4).
@@ -49,12 +50,14 @@ export type PlanInput = {
   /** Medicine (D74) e risposte recenti; senza, nessuna notifica delle medicine. */
   medicines?: Medicine[];
   doses?: MedicineDose[];
+  /** Amici (D77): richieste ricevute ancora in attesa e richieste proprie appena accettate. */
+  friends?: { incoming: FriendEvent[]; accepted: FriendEvent[] };
 };
 
 export type PlannedReminder = {
   /** Identifica la notifica: la stessa chiave non viene inviata due volte. */
   key: string;
-  targetType: "task" | "event" | "digest";
+  targetType: "task" | "event" | "digest" | "friend";
   targetId: string | null;
   fireAt: Date;
   title: string;
@@ -251,6 +254,11 @@ export function planReminders(input: PlanInput, from: Date, to: Date): PlannedRe
       shift: (at) => afterQuietHours(at, s),
     });
     for (const r of reminders) out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
+  }
+
+  // Amici (D77): seguono la fascia di silenzio come gli altri avvisi.
+  if (input.friends) {
+    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "friend" });
   }
 
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());

@@ -361,3 +361,15 @@ describe("medicine (D74)", () => {
     expect(planReminders({ ...input, settings: { ...settings, notify_medicines: false } }, at("2026-10-21", "07:59"), at("2026-10-21", "08:01"))).toEqual([]);
   });
 });
+
+describe("amici (D77)", () => {
+  it("una richiesta arrivata di notte avvisa alla fine della fascia di silenzio", () => {
+    const friends = { incoming: [{ id: "c1", name: "Fabrizia", email: "f@x.it", at: at("2026-11-29", "23:10").toISOString() }], accepted: [] };
+    const input: PlanInput = { settings, tasks: [], events: [], exceptions: [], friends };
+    expect(planReminders(input, at("2026-11-29", "23:09"), at("2026-11-29", "23:20"))).toEqual([]);
+    const r = planReminders(input, at("2026-11-30", "07:25"), at("2026-11-30", "07:35"));
+    expect(r.map((x) => [x.key, x.targetType, x.body, x.fireAt.toISOString()])).toEqual([
+      ["friend:c1", "friend", "Fabrizia vuole aggiungerti agli amici", at("2026-11-30", "07:30").toISOString()],
+    ]);
+  });
+});

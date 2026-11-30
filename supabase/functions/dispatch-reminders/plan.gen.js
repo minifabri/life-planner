@@ -312,6 +312,32 @@ function eveningHeading(name, open) {
   return `${salute("Buonasera", name)} ${rest}`;
 }
 
+// lib/sharing/friends.ts
+var collator = new Intl.Collator("it", { sensitivity: "base" });
+function displayName(c) {
+  return c.name?.trim() || c.email;
+}
+function planFriendReminders(input, from, to, shift) {
+  const out = [];
+  const add = (r, at) => {
+    const fireAt = shift(new Date(at));
+    if (fireAt > from && fireAt <= to) out.push({ ...r, fireAt });
+  };
+  for (const r of input.incoming) {
+    add(
+      { key: `friend:${r.id}`, targetId: r.id, title: "Richiesta di amicizia", body: `${displayName(r)} vuole aggiungerti agli amici`, url: "/today" },
+      r.at
+    );
+  }
+  for (const r of input.accepted) {
+    add(
+      { key: `friend-ok:${r.id}`, targetId: r.id, title: "Nuovo amico", body: `${displayName(r)} ha accettato la tua richiesta`, url: "/settings#amici" },
+      r.at
+    );
+  }
+  return out;
+}
+
 // lib/reminders/plan.ts
 function inQuietHours(time, start, end) {
   const [t, s, e] = [trimTime(time), trimTime(start), trimTime(end)];
@@ -464,6 +490,9 @@ function planReminders(input, from, to) {
       shift: (at) => afterQuietHours(at, s)
     });
     for (const r of reminders) out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
+  }
+  if (input.friends) {
+    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "friend" });
   }
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
 }

@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useStartTour } from "@/components/tour/tour-provider";
 import { NewPasswordForm } from "@/components/auth/new-password-form";
 import { ManageAccountsSection } from "@/components/settings/manage-accounts";
+import { FriendsSection } from "@/components/settings/friends";
 import { InstallHint } from "@/components/pwa/install-hint";
 import { TOUR_LABEL, type TourId } from "@/lib/tour/tour";
 import { createExport, deleteAccount, deliverExport } from "@/lib/data/export";
@@ -69,6 +70,7 @@ export default function SettingsPage() {
       <ChatgptSection />
       <TemplatesSection />
       <DataSection />
+      <FriendsSection />
       <ManageAccountsSection />
       <AccountSection />
       <DeleteAccountSection />

@@ -8,6 +8,7 @@ import { LaundryPanel } from "@/components/wardrobe/laundry-panel";
 import { MealFollowUp } from "@/components/meals/meal-followup";
 import { MedicineFollowUp } from "@/components/medicines/medicine-followup";
 import { ShipmentFollowUp } from "@/components/wishlist/shipment-followup";
+import { FriendRequests } from "@/components/sharing/friend-requests";
 import { EventBlock } from "@/components/today/event-block";
 import { EveningReview, MorningOverview, useDismissedToday } from "@/components/today/overview-card";
 import { ItemEditor, type EditorTarget } from "@/components/today/item-editor";
@@ -283,6 +284,8 @@ export default function TodayPage() {
           onClose={closeEvening}
         />
       ) : null}
+
+      {isToday ? <FriendRequests /> : null}
 
       {isToday && sections.overdue.length > 0 ? (
         <section className="flex flex-col">
