@@ -117,9 +117,8 @@ insert into r (test, expected, result) values ('Uscita: B non la legge', '0', (s
 
 -- Diventata riservata: non si vede più (dopo che B è rientrato).
 select public.respond_share((select id from public.my_shares()), 'undo');
-reset role;
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 update public.tasks set is_private = true where id = 'dddddddd-0000-0000-0000-000000000001';
-set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
 insert into r (test, expected, result) values ('Riservata: B non la legge', '0', (select count(*)::text from public.tasks where owner_id = '11111111-1111-1111-1111-111111111111'));
 
