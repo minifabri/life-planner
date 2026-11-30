@@ -57,7 +57,7 @@ export type PlanInput = {
 export type PlannedReminder = {
   /** Identifica la notifica: la stessa chiave non viene inviata due volte. */
   key: string;
-  targetType: "task" | "event" | "digest" | "friend";
+  targetType: "task" | "event" | "digest";
   targetId: string | null;
   fireAt: Date;
   title: string;
@@ -256,9 +256,10 @@ export function planReminders(input: PlanInput, from: Date, to: Date): PlannedRe
     for (const r of reminders) out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
   }
 
-  // Amici (D77): seguono la fascia di silenzio come gli altri avvisi.
+  // Amici (D77): seguono la fascia di silenzio come gli altri avvisi. Come le medicine, sono avvisi senza
+  // un'attività o un evento dietro: nel registro risultano `digest`, la chiave dice di cosa si tratta.
   if (input.friends) {
-    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "friend" });
+    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
   }
 
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());

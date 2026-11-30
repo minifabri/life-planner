@@ -275,10 +275,3 @@ revoke execute on function public.link_pending_connections() from public, anon, 
 create trigger on_auth_user_link_connections
   after insert on auth.users
   for each row execute function public.link_pending_connections();
-
--- ---------------------------------------------------------------
--- Notifiche delle richieste (dispatch-reminders)
--- ---------------------------------------------------------------
-alter table public.reminders drop constraint if exists reminders_target_type_check;
-alter table public.reminders add constraint reminders_target_type_check
-  check (target_type in ('event', 'task', 'log_entry', 'meal_plan', 'digest', 'test', 'friend'));

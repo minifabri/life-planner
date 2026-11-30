@@ -369,7 +369,7 @@ describe("amici (D77)", () => {
     expect(planReminders(input, at("2026-11-29", "23:09"), at("2026-11-29", "23:20"))).toEqual([]);
     const r = planReminders(input, at("2026-11-30", "07:25"), at("2026-11-30", "07:35"));
     expect(r.map((x) => [x.key, x.targetType, x.body, x.fireAt.toISOString()])).toEqual([
-      ["friend:c1", "friend", "Fabrizia vuole aggiungerti agli amici", at("2026-11-30", "07:30").toISOString()],
+      ["friend:c1", "digest", "Fabrizia vuole aggiungerti agli amici", at("2026-11-30", "07:30").toISOString()],
     ]);
   });
 });

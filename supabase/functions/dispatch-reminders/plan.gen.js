@@ -492,7 +492,7 @@ function planReminders(input, from, to) {
     for (const r of reminders) out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
   }
   if (input.friends) {
-    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "friend" });
+    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
   }
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
 }
