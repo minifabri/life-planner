@@ -289,12 +289,13 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     accepted: (accepted ?? []).map((r: Ok) => ({ id: r.id, name: names.get(r.addressee_id) ?? null, email: r.addressee_email, at: r.responded_at })),
   };
 
-  // Richieste di condivisione ricevute e condivisioni mie accettate di recente, tra amici, di eventi che ci sono ancora.
+  // Richieste di condivisione ricevute e condivisioni mie accettate di recente, tra amici, di cose che ci sono ancora
+  // (eventi, attività, sottoliste della Spesa).
   const { data: asked, error: askedError } = await db
     .from("shares")
     .select("id, owner_id, target_type, target_id, created_at")
     .eq("recipient_id", owner)
-    .in("target_type", ["event", "task"])
+    .in("target_type", ["event", "task", "list"])
     .eq("status", "pending")
     .gte("created_at", since);
   if (askedError) throw new Error(askedError.message);
@@ -302,7 +303,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     .from("shares")
     .select("id, recipient_id, target_type, target_id, responded_at")
     .eq("owner_id", owner)
-    .in("target_type", ["event", "task"])
+    .in("target_type", ["event", "task", "list"])
     .eq("status", "accepted")
     .gte("responded_at", since);
   if (agreedError) throw new Error(agreedError.message);
@@ -334,6 +335,13 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
       if (error) throw new Error(error.message);
       for (const t of (data ?? []) as { id: string; title: string; date: string | null; time: string | null; due_date: string | null }[]) {
         byId.set(t.id, { id: t.id, title: t.title, start_at: null, all_day: null, start_date: null, task_date: t.date, task_time: t.time, due_date: t.due_date });
+      }
+    }
+    if (ids("list").length) {
+      const { data, error } = await db.from("lists").select("id, name").in("id", ids("list")).not("parent_id", "is", null);
+      if (error) throw new Error(error.message);
+      for (const l of (data ?? []) as { id: string; name: string }[]) {
+        byId.set(l.id, { id: l.id, title: l.name, start_at: null, all_day: null, start_date: null });
       }
     }
     const people = await peopleOf(db, owner, [...askedRows.map((r) => r.owner_id), ...agreedRows.map((r) => r.recipient_id)]);

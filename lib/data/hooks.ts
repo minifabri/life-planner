@@ -20,6 +20,7 @@ import {
   fetchProfile,
   fetchRecurrences,
   fetchTasks,
+  listsQuery,
   removeTask,
   restoreTask,
   reopenTask,
@@ -60,6 +61,11 @@ export function useProfile() {
 export function useToday(tz: string): { today: LocalDate; now: Date } {
   const now = useNow();
   return { today: localDateString(now, tz), now };
+}
+
+/** Le liste, dalla cache: le sottoliste della Spesa e quelle ricevute da amici comprese (D77). */
+export function useLists() {
+  return useQuery(listsQuery);
 }
 
 export function useAreas() {

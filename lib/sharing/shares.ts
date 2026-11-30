@@ -173,15 +173,15 @@ export function shareMessage(result: ShareResult | "network", who: Pick<Share, "
 }
 
 /** Il testo del toast dopo una risposta o una modifica. */
-export function shareAnswerMessage(answer: ShareAnswer, s: Pick<Share, "name" | "email" | "title">): string {
+export function shareAnswerMessage(answer: ShareAnswer, s: Pick<Share, "name" | "email" | "title"> & Partial<Pick<Share, "target_type">>): string {
   const who = displayName(s);
   switch (answer) {
     case "accept":
-      return `«${s.title}» adesso è anche nella tua agenda.`;
+      return s.target_type === "list" ? `«${s.title}» adesso è nella tua Spesa.` : `«${s.title}» adesso è anche nella tua agenda.`;
     case "decline":
       return "Rifiutato. Non te lo riproponiamo.";
     case "leave":
-      return `«${s.title}» non è più nella tua agenda.`;
+      return s.target_type === "list" ? `«${s.title}» non è più nella tua Spesa.` : `«${s.title}» non è più nella tua agenda.`;
     case "revoke":
       return `Non condividi più «${s.title}» con ${who}.`;
     case "undo":

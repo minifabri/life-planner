@@ -208,10 +208,18 @@ export type List = {
   id: string;
   kind: "shopping" | "wishlist";
   name: string;
+  /** Sottolista della Spesa (D77): la Spesa principale a cui appartiene. */
+  parent_id?: string | null;
+  /** Chi la possiede: con le sottoliste condivise può essere un amico. */
+  owner_id?: string;
 };
 
 export type ShoppingItem = {
   id: string;
+  /** Di chi possiede la lista (D77). Manca solo sulle righe create offline e non ancora inviate. */
+  owner_id?: string;
+  /** Chi l'ha aggiunto: in una sottolista condivisa può essere un amico. */
+  created_by?: string | null;
   list_id: string;
   name: string;
   quantity: string | null;

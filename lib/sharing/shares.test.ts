@@ -217,3 +217,11 @@ describe("canShareTask", () => {
     expect(canShareTask({ ...base, status: "dismissed" })).toBe(false);
   });
 });
+
+describe("messaggi per le liste", () => {
+  it("Spesa invece di agenda", () => {
+    expect(shareAnswerMessage("accept", share({ target_type: "list", title: "Cena di sabato" }))).toBe("«Cena di sabato» adesso è nella tua Spesa.");
+    expect(shareAnswerMessage("leave", share({ target_type: "list", title: "Cena di sabato" }))).toBe("«Cena di sabato» non è più nella tua Spesa.");
+    expect(shareMessage("sent", { name: "Bea", email: "b@x.it" }, "list")).toBe("Richiesta inviata a Bea. Vedrà la lista quando accetta.");
+  });
+});

@@ -100,7 +100,7 @@ export async function fetchRecurrences(): Promise<Recurrence[]> {
 }
 
 const recurrencesQuery = { queryKey: ["recurrences"], queryFn: fetchRecurrences, staleTime: 5 * 60_000 };
-const listsQuery = { queryKey: ["lists"], queryFn: fetchLists, staleTime: Infinity };
+export const listsQuery = { queryKey: ["lists"], queryFn: fetchLists, staleTime: Infinity };
 
 /** Scaricate all'apertura, così sono già in cache quando la rete manca. */
 export function prefetchReferenceData() {
@@ -346,12 +346,16 @@ export async function fetchLogCategories(): Promise<LogCategory[]> {
 }
 
 export async function fetchLists(): Promise<List[]> {
-  return check(await getSupabase().from("lists").select("id, kind, name").order("created_at"));
+  return check(await getSupabase().from("lists").select("id, kind, name, parent_id, owner_id").order("created_at"));
 }
 
-/** L'id della lista, dalla cache: si trova anche senza rete. */
+/**
+ * L'id della lista principale, dalla cache: si trova anche senza rete. Mai una sottolista della Spesa né una
+ * lista ricevuta da un amico (D77).
+ */
 export async function listId(kind: List["kind"]): Promise<string> {
-  const list = (await queryClient.ensureQueryData(listsQuery)).find((l) => l.kind === kind);
+  const me = await currentUserId();
+  const list = (await queryClient.ensureQueryData(listsQuery)).find((l) => l.kind === kind && !l.parent_id && (!l.owner_id || !me || l.owner_id === me));
   if (!list) throw new Error(`Lista mancante: ${kind}`);
   return list.id;
 }
