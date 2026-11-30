@@ -361,3 +361,30 @@ describe("medicine (D74)", () => {
     expect(planReminders({ ...input, settings: { ...settings, notify_medicines: false } }, at("2026-10-21", "07:59"), at("2026-10-21", "08:01"))).toEqual([]);
   });
 });
+
+describe("amici (D77)", () => {
+  it("una richiesta arrivata di notte avvisa alla fine della fascia di silenzio", () => {
+    const friends = { incoming: [{ id: "c1", name: "Fabrizia", email: "f@x.it", at: at("2026-11-29", "23:10").toISOString() }], accepted: [] };
+    const input: PlanInput = { settings, tasks: [], events: [], exceptions: [], friends };
+    expect(planReminders(input, at("2026-11-29", "23:09"), at("2026-11-29", "23:20"))).toEqual([]);
+    const r = planReminders(input, at("2026-11-30", "07:25"), at("2026-11-30", "07:35"));
+    expect(r.map((x) => [x.key, x.targetType, x.body, x.fireAt.toISOString()])).toEqual([
+      ["friend:c1", "digest", "Fabrizia vuole aggiungerti agli amici", at("2026-11-30", "07:30").toISOString()],
+    ]);
+  });
+});
+
+describe("condivisioni (D77)", () => {
+  it("una richiesta di condivisione dice chi e cosa; di notte aspetta la fine del silenzio", () => {
+    const shares = {
+      incoming: [
+        { id: "s1", name: "Ada", email: "a@x.it", title: "Teatro", start_at: at("2026-11-30", "21:00").toISOString(), all_day: false, start_date: null, at: at("2026-11-29", "23:10").toISOString() },
+      ],
+      accepted: [],
+    };
+    const input: PlanInput = { settings, tasks: [], events: [], exceptions: [], shares };
+    expect(planReminders(input, at("2026-11-29", "23:09"), at("2026-11-29", "23:20"))).toEqual([]);
+    const r = planReminders(input, at("2026-11-30", "07:25"), at("2026-11-30", "07:35"));
+    expect(r.map((x) => [x.key, x.targetType, x.title, x.body])).toEqual([["share:s1", "digest", "Ada vuole condividere con te", "Teatro, stasera alle 21"]]);
+  });
+});

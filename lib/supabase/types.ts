@@ -1,3 +1,4 @@
+import type { ShareInfo } from "../sharing/shares";
 /** Righe delle tabelle usate dal client (vedi supabase/migrations). */
 
 import type { LessonDetails } from "../imayoga/map";
@@ -49,6 +50,8 @@ export type Area = {
 
 export type Task = {
   id: string;
+  /** Chi l'ha creata. Manca solo sulle righe create offline e non ancora inviate (che sono mie). */
+  owner_id?: string;
   title: string;
   notes: string | null;
   date: string | null;
@@ -74,10 +77,12 @@ export type Task = {
   laundry_group: WashGroup | null;
   /** Riservata: il contenuto si vede solo a Log sbloccato e non resta sul dispositivo (lib/private/items.ts). */
   is_private: boolean;
+  /** Chi l'ha completata (D77): con le attività condivise può essere un'altra persona. */
+  completed_by?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
-};
+} & ShareInfo;
 
 export type DayMarkKind = "office" | "travel";
 
@@ -125,6 +130,8 @@ export type EventKind = "event" | "shipment" | "birthday" | "appointment" | "tra
 
 export type EventRow = {
   id: string;
+  /** Chi l'ha creato. Manca solo sulle righe create offline e non ancora inviate (che sono mie). */
+  owner_id?: string;
   title: string;
   notes: string | null;
   location: string | null;
@@ -152,7 +159,7 @@ export type EventRow = {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
-};
+} & ShareInfo;
 
 export type EventException = {
   id: string;
@@ -201,10 +208,18 @@ export type List = {
   id: string;
   kind: "shopping" | "wishlist";
   name: string;
+  /** Sottolista della Spesa (D77): la Spesa principale a cui appartiene. */
+  parent_id?: string | null;
+  /** Chi la possiede: con le sottoliste condivise può essere un amico. */
+  owner_id?: string;
 };
 
 export type ShoppingItem = {
   id: string;
+  /** Di chi possiede la lista (D77). Manca solo sulle righe create offline e non ancora inviate. */
+  owner_id?: string;
+  /** Chi l'ha aggiunto: in una sottolista condivisa può essere un amico. */
+  created_by?: string | null;
   list_id: string;
   name: string;
   quantity: string | null;

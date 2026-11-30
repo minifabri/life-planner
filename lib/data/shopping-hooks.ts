@@ -77,12 +77,16 @@ export function useShoppingActions() {
 
   const patch = (items: ShoppingItem[], change: ShoppingPatch, also: Op[] = []) => apply(() => updateShoppingItems(items, change, also));
 
-  /** Aggiunge ciò che è stato scritto; se l'articolo è già in lista da comprare non lo duplica. */
-  function add(input: string | Entry) {
+  /**
+   * Aggiunge ciò che è stato scritto, nella Spesa o in una sottolista (`list`, D77); se l'articolo è già da
+   * comprare in quella lista non lo duplica.
+   */
+  function add(input: string | Entry, list?: string) {
     const entry = typeof input === "string" ? parseEntry(input) : input;
     if (!entry.name) return Promise.resolve(false);
     const name = normalizeName(entry.name);
-    if (qc.getQueryData<ShoppingItem[]>(ITEMS_KEY)?.some((i) => !i.checked && normalizeName(i.name) === name)) {
+    const inList = (i: ShoppingItem) => (list ? i.list_id === list : true);
+    if (qc.getQueryData<ShoppingItem[]>(ITEMS_KEY)?.some((i) => inList(i) && !i.checked && normalizeName(i.name) === name)) {
       toast({ message: `${entry.name} è già in lista` });
       return Promise.resolve(true);
     }
@@ -99,7 +103,15 @@ export function useShoppingActions() {
       deleted_at: null,
       created_at: new Date().toISOString(),
     };
-    return apply(async () => insertShoppingItem({ ...item, list_id: await shoppingListId() }));
+    return apply(async () => insertShoppingItem({ ...item, list_id: list ?? (await shoppingListId()) }));
+  }
+
+  /** Sposta un articolo tra la Spesa e una propria sottolista (D77), con Annulla. */
+  async function move(item: ShoppingItem, list: string, listName: string) {
+    if (item.list_id === list) return;
+    const from = item.list_id;
+    const ok = await patch([item], { list_id: list });
+    if (ok) toast({ message: `${item.name} → ${listName}`, actionLabel: "Annulla", onAction: () => void patch([{ ...item, list_id: list }], { list_id: from }) });
   }
 
   /** Spuntare un articolo urgente completa anche la sua attività (e viceversa). */
@@ -172,6 +184,7 @@ export function useShoppingActions() {
 
   return {
     add,
+    move,
     toggle,
     finish,
     edit,

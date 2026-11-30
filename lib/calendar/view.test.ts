@@ -189,6 +189,7 @@ describe("spostare un evento", () => {
     expect(canMoveEvent({ source: "app", rrule: "FREQ=WEEKLY" })).toBe(false);
     expect(canMoveEvent({ source: "gcal", rrule: null })).toBe(false);
     expect(canMoveEvent({ source: "icloud", rrule: null })).toBe(false);
+    expect(canMoveEvent({ source: "app", rrule: null, foreign: true })).toBe(false);
   });
 });
 

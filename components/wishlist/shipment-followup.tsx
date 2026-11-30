@@ -41,7 +41,8 @@ export function ShipmentFollowUp({ today }: { today: LocalDate }) {
 
   if (!events || !items || !answers) return null;
   const questions = shipmentQuestions(
-    days.map((day) => ({ day, occurrences: eventsForDay(events.events, events.exceptions, day, tz) })),
+    // I pacchi di un evento condiviso da un amico sono suoi (D77): la domanda la riceve chi l'ha creato.
+    days.map((day) => ({ day, occurrences: eventsForDay(events.events.filter((e) => !e.foreign), events.exceptions, day, tz) })),
     items,
     answers.map((a) => a.key),
     today,

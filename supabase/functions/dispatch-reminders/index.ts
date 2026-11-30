@@ -1,6 +1,6 @@
 // Edge Function: calcola e invia le notifiche push dovute (technical-design.md, 7.2).
 // Invocata ogni minuto da pg_cron (vedi migrazione cron_dispatch). Autenticazione: header x-cron-secret.
-// A ogni giro: 1) dallo stato di attività, eventi e medicine ricava le notifiche degli ultimi minuti e le registra
+// A ogni giro: 1) dallo stato di attività, eventi (anche quelli condivisi da amici), medicine, amicizie e condivisioni ricava le notifiche degli ultimi minuti e le registra
 // in `reminders` (una chiave per notifica, così nessuna parte due volte); 2) invia ciò che è in attesa.
 // Le regole stanno in lib/reminders/plan.ts, impacchettato in plan.gen.js da `pnpm build:functions`.
 // Con { "dryRun": true } nel corpo risponde con ciò che registrerebbe, senza scrivere né inviare.
@@ -182,13 +182,56 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   // Eventi vicini (il margine copre fusi orari, richiami del giorno prima ed eventi su più giorni) e tutte le serie.
   const near = `and(start_at.gte."${new Date(from.getTime() - 3 * DAY_MS).toISOString()}",start_at.lte."${new Date(to.getTime() + 3 * DAY_MS).toISOString()}")`;
   const allDay = `and(all_day.is.true,start_date.gte.${day(from.getTime() - 60 * DAY_MS)},start_date.lte.${day(to.getTime() + 3 * DAY_MS)})`;
-  const { data: events, error: eventsError } = await db
+  const { data: ownEvents, error: eventsError } = await db
     .from("events")
     .select("*")
     .eq("owner_id", owner)
     .is("deleted_at", null)
     .or(`rrule.not.is.null,${near},${allDay}`);
   if (eventsError) throw new Error(eventsError.message);
+
+  // Condivisioni (D77). Accettate da me: gli eventi degli amici avvisano anche me, con la mia attenzione.
+  const { data: received, error: receivedError } = await db
+    .from("shares")
+    .select("target_type, target_id, owner_id, recipient_attention")
+    .eq("recipient_id", owner)
+    .in("target_type", ["event", "task"])
+    .eq("status", "accepted");
+  if (receivedError) throw new Error(receivedError.message);
+  type Received = { target_type: string; target_id: string; owner_id: string; recipient_attention: string | null };
+  const friendIds = await acceptedFriends(db, owner);
+  const activeAll = ((received ?? []) as Received[]).filter((r) => friendIds.has(r.owner_id));
+  const active = activeAll.filter((r) => r.target_type === "event");
+
+  // Attività ricevute (incremento 44): da fare insieme, con la mia attenzione e senza il promemoria scelto da chi l'ha creata.
+  const activeTasks = activeAll.filter((r) => r.target_type === "task");
+  let sharedTasks: Record<string, unknown>[] = [];
+  if (activeTasks.length) {
+    const { data, error } = await db
+      .from("tasks")
+      .select(TASK_COLUMNS)
+      .in("id", activeTasks.map((r) => r.target_id))
+      .eq("status", "open")
+      .eq("is_private", false)
+      .is("deleted_at", null);
+    if (error) throw new Error(error.message);
+    const attention = new Map(activeTasks.map((r) => [r.target_id, r.recipient_attention]));
+    sharedTasks = ((data ?? []) as Record<string, unknown>[]).map((t) => ({ ...t, remind: false, attention: attention.get(t.id as string) ?? t.attention }));
+  }
+  let sharedEvents: Record<string, unknown>[] = [];
+  if (active.length) {
+    const { data, error } = await db
+      .from("events")
+      .select("*")
+      .in("id", active.map((r) => r.target_id))
+      .eq("is_private", false)
+      .is("deleted_at", null)
+      .or(`rrule.not.is.null,${near},${allDay}`);
+    if (error) throw new Error(error.message);
+    const attention = new Map(active.map((r) => [r.target_id, r.recipient_attention]));
+    sharedEvents = ((data ?? []) as Record<string, unknown>[]).map((e) => ({ ...e, attention: attention.get(e.id as string) ?? e.attention }));
+  }
+  const events = [...(ownEvents ?? []), ...sharedEvents];
 
   const series = (events ?? []).filter((e: { rrule: string | null }) => e.rrule).map((e: { id: string }) => e.id);
   let exceptions: unknown[] = [];
@@ -215,12 +258,145 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     doses = data ?? [];
   }
 
+  // Amici (D77): richieste ricevute ancora in attesa e richieste proprie accettate di recente. Il margine di un
+  // giorno copre l'invio spostato dalla fascia di silenzio; la chiave impedisce i doppioni.
+  const since = new Date(from.getTime() - DAY_MS).toISOString();
+  const { data: incoming, error: incomingError } = await db
+    .from("connections")
+    .select("id, requester_id, requester_email, created_at")
+    .eq("addressee_id", owner)
+    .eq("status", "pending")
+    .gte("created_at", since);
+  if (incomingError) throw new Error(incomingError.message);
+  const { data: accepted, error: acceptedError } = await db
+    .from("connections")
+    .select("id, addressee_id, addressee_email, responded_at")
+    .eq("requester_id", owner)
+    .eq("status", "accepted")
+    .gte("responded_at", since);
+  if (acceptedError) throw new Error(acceptedError.message);
+  type In = { id: string; requester_id: string; requester_email: string; created_at: string };
+  type Ok = { id: string; addressee_id: string; addressee_email: string; responded_at: string };
+  const others = [...(incoming ?? []).map((r: In) => r.requester_id), ...(accepted ?? []).map((r: Ok) => r.addressee_id)];
+  const names = new Map<string, string | null>();
+  if (others.length) {
+    const { data, error } = await db.from("profiles").select("owner_id, display_name").in("owner_id", others);
+    if (error) throw new Error(error.message);
+    for (const p of (data ?? []) as { owner_id: string; display_name: string | null }[]) names.set(p.owner_id, p.display_name);
+  }
+  const friends = {
+    incoming: (incoming ?? []).map((r: In) => ({ id: r.id, name: names.get(r.requester_id) ?? null, email: r.requester_email, at: r.created_at })),
+    accepted: (accepted ?? []).map((r: Ok) => ({ id: r.id, name: names.get(r.addressee_id) ?? null, email: r.addressee_email, at: r.responded_at })),
+  };
+
+  // Richieste di condivisione ricevute e condivisioni mie accettate di recente, tra amici, di cose che ci sono ancora
+  // (eventi, attività, sottoliste della Spesa).
+  const { data: asked, error: askedError } = await db
+    .from("shares")
+    .select("id, owner_id, target_type, target_id, created_at")
+    .eq("recipient_id", owner)
+    .in("target_type", ["event", "task", "list"])
+    .eq("status", "pending")
+    .gte("created_at", since);
+  if (askedError) throw new Error(askedError.message);
+  const { data: agreed, error: agreedError } = await db
+    .from("shares")
+    .select("id, recipient_id, target_type, target_id, responded_at")
+    .eq("owner_id", owner)
+    .in("target_type", ["event", "task", "list"])
+    .eq("status", "accepted")
+    .gte("responded_at", since);
+  if (agreedError) throw new Error(agreedError.message);
+  type Asked = { id: string; owner_id: string; target_type: string; target_id: string; created_at: string };
+  type Agreed = { id: string; recipient_id: string; target_type: string; target_id: string; responded_at: string };
+  const askedRows = ((asked ?? []) as Asked[]).filter((r) => friendIds.has(r.owner_id));
+  const agreedRows = ((agreed ?? []) as Agreed[]).filter((r) => friendIds.has(r.recipient_id));
+  const shares = { incoming: [] as unknown[], accepted: [] as unknown[] };
+  if (askedRows.length || agreedRows.length) {
+    const ids = (type: string) => [...askedRows, ...agreedRows].filter((r) => r.target_type === type).map((r) => r.target_id);
+    const byId = new Map<string, Record<string, unknown>>();
+    if (ids("event").length) {
+      const { data, error } = await db
+        .from("events")
+        .select("id, title, start_at, all_day, start_date")
+        .in("id", ids("event"))
+        .eq("is_private", false)
+        .is("deleted_at", null);
+      if (error) throw new Error(error.message);
+      for (const t of (data ?? []) as Record<string, unknown>[]) byId.set(t.id as string, t);
+    }
+    if (ids("task").length) {
+      const { data, error } = await db
+        .from("tasks")
+        .select("id, title, date, time, due_date")
+        .in("id", ids("task"))
+        .eq("is_private", false)
+        .is("deleted_at", null);
+      if (error) throw new Error(error.message);
+      for (const t of (data ?? []) as { id: string; title: string; date: string | null; time: string | null; due_date: string | null }[]) {
+        byId.set(t.id, { id: t.id, title: t.title, start_at: null, all_day: null, start_date: null, task_date: t.date, task_time: t.time, due_date: t.due_date });
+      }
+    }
+    if (ids("list").length) {
+      const { data, error } = await db.from("lists").select("id, name").in("id", ids("list")).not("parent_id", "is", null);
+      if (error) throw new Error(error.message);
+      for (const l of (data ?? []) as { id: string; name: string }[]) {
+        byId.set(l.id, { id: l.id, title: l.name, start_at: null, all_day: null, start_date: null });
+      }
+    }
+    const people = await peopleOf(db, owner, [...askedRows.map((r) => r.owner_id), ...agreedRows.map((r) => r.recipient_id)]);
+    for (const r of askedRows) {
+      const t = byId.get(r.target_id);
+      const p = people.get(r.owner_id);
+      if (t && p) shares.incoming.push({ ...t, id: r.id, name: p.name, email: p.email, at: r.created_at });
+    }
+    for (const r of agreedRows) {
+      const t = byId.get(r.target_id);
+      const p = people.get(r.recipient_id);
+      if (t && p) shares.accepted.push({ ...t, id: r.id, name: p.name, email: p.email, at: r.responded_at });
+    }
+  }
+
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: tasks ?? [], events: events ?? [], exceptions, medicines: medicines ?? [], doses },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, medicines: medicines ?? [], doses, friends, shares },
     from,
     to,
   );
+}
+
+/** Gli amici (amicizie accettate) di una persona: le condivisioni valgono solo tra amici. */
+async function acceptedFriends(db: Db, owner: string): Promise<Set<string>> {
+  const { data, error } = await db
+    .from("connections")
+    .select("requester_id, addressee_id")
+    .eq("status", "accepted")
+    .or(`requester_id.eq.${owner},addressee_id.eq.${owner}`);
+  if (error) throw new Error(error.message);
+  const out = new Set<string>();
+  for (const c of (data ?? []) as { requester_id: string; addressee_id: string }[]) out.add(c.requester_id === owner ? c.addressee_id : c.requester_id);
+  return out;
+}
+
+/** Nome ed email con cui `owner` conosce i suoi amici: l'email è quella della richiesta di amicizia. */
+async function peopleOf(db: Db, owner: string, ids: string[]): Promise<Map<string, { name: string | null; email: string }>> {
+  const out = new Map<string, { name: string | null; email: string }>();
+  if (ids.length === 0) return out;
+  const { data: conns, error } = await db
+    .from("connections")
+    .select("requester_id, requester_email, addressee_id, addressee_email")
+    .eq("status", "accepted")
+    .or(`requester_id.eq.${owner},addressee_id.eq.${owner}`);
+  if (error) throw new Error(error.message);
+  const { data: profiles, error: profilesError } = await db.from("profiles").select("owner_id, display_name").in("owner_id", ids);
+  if (profilesError) throw new Error(profilesError.message);
+  const names = new Map(((profiles ?? []) as { owner_id: string; display_name: string | null }[]).map((p) => [p.owner_id, p.display_name?.trim() || null]));
+  type Conn = { requester_id: string; requester_email: string; addressee_id: string; addressee_email: string };
+  for (const c of (conns ?? []) as Conn[]) {
+    const [id, email] = c.requester_id === owner ? [c.addressee_id, c.addressee_email] : [c.requester_id, c.requester_email];
+    if (ids.includes(id)) out.set(id, { name: names.get(id) ?? null, email });
+  }
+  return out;
 }
 
 function json(body: unknown, status = 200) {

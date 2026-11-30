@@ -9,8 +9,10 @@ import { shoppingTaskRemovedOps, shoppingTaskRestoredOps, shoppingTaskToggledOps
 import { getSupabase } from "../supabase/client";
 import { commit, commitDirect, withPendingEvents, withPendingRecurrences, withPendingTasks } from "../sync/engine";
 import { byId, type DayEvents, type Op, type Row, type Table } from "../sync/ops";
+import { applyShares } from "../sharing/shares";
 import { completePatch, reopenPatch } from "../tasks/actions";
 import { queryClient } from "./query-client";
+import { currentShares, currentUserId } from "./shares";
 import type {
   Area,
   EventException,
@@ -46,7 +48,13 @@ export async function fetchAreas(): Promise<Area[]> {
  * (per rimaste indietro e nel periodo), quelle dei giorni richiesti in qualsiasi stato e quelle completate dal primo giorno in poi.
  */
 export async function fetchTasks(day: LocalDate, tz: string, to: LocalDate = day): Promise<Task[]> {
-  return withPendingTasks(check(await tasksFilter(getSupabase().from("tasks").select("*"), day, tz, to).eq("is_private", false)));
+  const [rows, shares, me] = await Promise.all([
+    tasksFilter(getSupabase().from("tasks").select("*"), day, tz, to).eq("is_private", false),
+    currentShares(),
+    currentUserId(),
+  ]);
+  // Le attività condivise da amici arrivano con la RLS (D77), con l'area e l'attenzione di chi le riceve.
+  return withPendingTasks(applyShares(check(rows) as Task[], shares, "task", me));
 }
 
 /** Filtro comune alle attività pubbliche e riservate di una vista. */
@@ -59,7 +67,13 @@ export type { DayEvents };
 
 /** Eventi che possono toccare i giorni da `day` a `to`: quelli vicini, quelli di tutto il giorno recenti e tutte le serie. */
 export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = day): Promise<DayEvents> {
-  const events: EventRow[] = check(await eventsFilter(getSupabase().from("events").select("*"), day, tz, to).eq("is_private", false));
+  const [rows, shares, me] = await Promise.all([
+    eventsFilter(getSupabase().from("events").select("*"), day, tz, to).eq("is_private", false),
+    currentShares(),
+    currentUserId(),
+  ]);
+  // Gli eventi condivisi da amici arrivano con la RLS (D77): prendono l'area e l'attenzione scelte da chi li riceve.
+  const events = applyShares(check(rows) as EventRow[], shares, "event", me);
   const data = await withPendingEvents({ events, exceptions: await fetchExceptions(events) }, day, tz, to);
   // Lo stesso evento su Google e su iCloud si mostra una volta sola, quello di Google (D73).
   return { ...data, events: withoutIcloudDuplicates(data.events) };
@@ -86,7 +100,7 @@ export async function fetchRecurrences(): Promise<Recurrence[]> {
 }
 
 const recurrencesQuery = { queryKey: ["recurrences"], queryFn: fetchRecurrences, staleTime: 5 * 60_000 };
-const listsQuery = { queryKey: ["lists"], queryFn: fetchLists, staleTime: Infinity };
+export const listsQuery = { queryKey: ["lists"], queryFn: fetchLists, staleTime: Infinity };
 
 /** Scaricate all'apertura, così sono già in cache quando la rete manca. */
 export function prefetchReferenceData() {
@@ -332,12 +346,16 @@ export async function fetchLogCategories(): Promise<LogCategory[]> {
 }
 
 export async function fetchLists(): Promise<List[]> {
-  return check(await getSupabase().from("lists").select("id, kind, name").order("created_at"));
+  return check(await getSupabase().from("lists").select("id, kind, name, parent_id, owner_id").order("created_at"));
 }
 
-/** L'id della lista, dalla cache: si trova anche senza rete. */
+/**
+ * L'id della lista principale, dalla cache: si trova anche senza rete. Mai una sottolista della Spesa né una
+ * lista ricevuta da un amico (D77).
+ */
 export async function listId(kind: List["kind"]): Promise<string> {
-  const list = (await queryClient.ensureQueryData(listsQuery)).find((l) => l.kind === kind);
+  const me = await currentUserId();
+  const list = (await queryClient.ensureQueryData(listsQuery)).find((l) => l.kind === kind && !l.parent_id && (!l.owner_id || !me || l.owner_id === me));
   if (!list) throw new Error(`Lista mancante: ${kind}`);
   return list.id;
 }

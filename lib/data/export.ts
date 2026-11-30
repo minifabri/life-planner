@@ -7,17 +7,22 @@ const PAGE = 1000;
 type Row = Record<string, unknown>;
 
 /** Tutte le righe di una tabella, a pagine (il server ne restituisce al più mille per volta). */
-async function fetchAll(table: string, key: string, onlyOpen: string | null): Promise<Row[]> {
+async function fetchAll(table: string, key: string, onlyOpen: string | null, me: string): Promise<Row[]> {
   const rows: Row[] = [];
   for (let from = 0; ; from += PAGE) {
     let query = getSupabase().from(table).select("*");
     if (onlyOpen) query = query.eq(onlyOpen, false);
+    // Si esportano solo le proprie righe: eventi, attività e liste condivisi da amici (D77) sono loro.
+    if (SHARED_TABLES.has(table)) query = query.eq("owner_id", me);
     const { data, error } = await query.order(key).range(from, from + PAGE - 1);
     if (error) throw new Error(error.message);
     rows.push(...((data ?? []) as Row[]));
     if (!data || data.length < PAGE) return rows;
   }
 }
+
+/** Tabelle che contengono anche righe condivise da altri. */
+const SHARED_TABLES = new Set(["events", "event_exceptions", "tasks", "lists", "shopping_items"]);
 
 /** Colonna che segna le righe riservate: a Log bloccato restano sul server. */
 const RESERVED_COLUMN: Record<string, string> = { log_entries: "is_sensitive", tasks: "is_private", events: "is_private" };
@@ -30,7 +35,9 @@ export type ExportFile = { name: string; blob: Blob; rows: number };
  */
 export async function createExport(logUnlocked: boolean): Promise<ExportFile> {
   const data = {} as ExportData;
-  for (const t of EXPORT_TABLES) data[t.name] = await fetchAll(t.name, t.key, logUnlocked ? null : (RESERVED_COLUMN[t.name] ?? null));
+  const me = (await getSupabase().auth.getSession()).data.session?.user.id;
+  if (!me) throw new Error("Sessione scaduta: entra di nuovo per esportare.");
+  for (const t of EXPORT_TABLES) data[t.name] = await fetchAll(t.name, t.key, logUnlocked ? null : (RESERVED_COLUMN[t.name] ?? null), me);
   const exportedAt = new Date();
   const zip = createZip(buildExport(data, { exportedAt, includesSensitive: logUnlocked }), exportedAt);
   return {

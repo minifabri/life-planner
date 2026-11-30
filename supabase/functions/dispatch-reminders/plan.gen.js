@@ -30,6 +30,10 @@ function diffDays(a, b) {
 function isoWeekday(d) {
   return new Date(toUtc(d)).getUTCDay() || 7;
 }
+function endOfMonth(d) {
+  const [y, m] = d.split("-").map(Number);
+  return fromUtc(Date.UTC(y, m, 0));
+}
 function fmt(d, options) {
   return new Intl.DateTimeFormat("it-IT", { ...options, timeZone: "UTC" }).format(toUtc(d));
 }
@@ -46,6 +50,14 @@ function relativeDay(d, today) {
   if (delta === -1) return "ieri";
   if (delta > 1 && delta < 7) return weekdayName(d);
   return shortDate(d);
+}
+function dueLabel(due, today) {
+  const delta = diffDays(due, today);
+  if (delta === 0) return "entro oggi";
+  if (delta === 1) return "entro domani";
+  if (delta > 1 && delta < 7) return `entro ${weekdayName(due)}`;
+  if (delta >= 7 && due === endOfMonth(today)) return "entro fine mese";
+  return `entro il ${shortDate(due)}`;
 }
 function startOfLocalDay(d, tz = DEFAULT_TZ) {
   return atLocalTime(d, "00:00", tz);
@@ -312,6 +324,71 @@ function eveningHeading(name, open) {
   return `${salute("Buonasera", name)} ${rest}`;
 }
 
+// lib/sharing/friends.ts
+var collator = new Intl.Collator("it", { sensitivity: "base" });
+function displayName(c) {
+  return c.name?.trim() || c.email;
+}
+function planFriendReminders(input, from, to, shift) {
+  const out = [];
+  const add = (r, at) => {
+    const fireAt = shift(new Date(at));
+    if (fireAt > from && fireAt <= to) out.push({ ...r, fireAt });
+  };
+  for (const r of input.incoming) {
+    add(
+      { key: `friend:${r.id}`, targetId: r.id, title: "Richiesta di amicizia", body: `${displayName(r)} vuole aggiungerti agli amici`, url: "/today" },
+      r.at
+    );
+  }
+  for (const r of input.accepted) {
+    add(
+      { key: `friend-ok:${r.id}`, targetId: r.id, title: "Nuovo amico", body: `${displayName(r)} ha accettato la tua richiesta`, url: "/settings#amici" },
+      r.at
+    );
+  }
+  return out;
+}
+
+// lib/sharing/shares.ts
+function shareWhen(s, today, tz) {
+  if (s.task_date) return s.task_time ? `${relativeDay(s.task_date, today)} alle ${shortTime(trimTime(s.task_time))}` : relativeDay(s.task_date, today);
+  if (s.due_date) return dueLabel(s.due_date, today);
+  if (s.all_day && s.start_date) return `${relativeDay(s.start_date, today)}, tutto il giorno`;
+  if (!s.start_at) return "";
+  const start = new Date(s.start_at);
+  const day = localDateString(start, tz);
+  const time = shortTime(localTimeString(start, tz));
+  const evening = Number(localTimeString(start, tz).slice(0, 2)) >= 18;
+  const when = day === today && evening ? "stasera" : relativeDay(day, today);
+  return `${when} alle ${time}`;
+}
+function shareSummary(s, today, tz) {
+  const when = shareWhen(s, today, tz);
+  return when ? `${s.title}, ${when}` : s.title;
+}
+function shortTime(hhmm) {
+  return hhmm.replace(/^0(\d)/, "$1").replace(/:00$/, "");
+}
+function planShareReminders(input, from, to, tz, shift) {
+  const out = [];
+  const add = (r, at, body) => {
+    const fireAt = shift(new Date(at));
+    if (fireAt > from && fireAt <= to) out.push({ ...r, fireAt, body: body(localDateString(fireAt, tz)) });
+  };
+  for (const s of input.incoming) {
+    add(
+      { key: `share:${s.id}`, targetId: s.id, title: `${displayName(s)} vuole condividere con te`, url: "/today" },
+      s.at,
+      (today) => shareSummary(s, today, tz)
+    );
+  }
+  for (const s of input.accepted) {
+    add({ key: `share-ok:${s.id}`, targetId: s.id, title: "Condivisione accettata", url: "/today" }, s.at, () => `${displayName(s)} ha accettato: ${s.title}`);
+  }
+  return out;
+}
+
 // lib/reminders/plan.ts
 function inQuietHours(time, start, end) {
   const [t, s, e] = [trimTime(time), trimTime(start), trimTime(end)];
@@ -464,6 +541,12 @@ function planReminders(input, from, to) {
       shift: (at) => afterQuietHours(at, s)
     });
     for (const r of reminders) out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
+  }
+  if (input.friends) {
+    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
+  }
+  if (input.shares) {
+    for (const r of planShareReminders(input.shares, from, to, tz, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
   }
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
 }

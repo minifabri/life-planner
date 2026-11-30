@@ -1,13 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useAuth } from "@/components/auth/auth-provider";
 import { ItemEditor } from "@/components/shopping/item-editor";
+import { ListTabs, SublistHeader } from "@/components/shopping/sublists";
+import { useToast } from "@/components/ui/toast";
 import { ItemTile } from "@/components/shopping/item-tile";
 import { ProductIcon, departmentStyle } from "@/components/shopping/product-icon";
 import { Button } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
 import { EmptyState, PageHeader } from "@/components/ui/page-header";
-import { useTimezone, useToday } from "@/lib/data/hooks";
+import { useLists, useTimezone, useToday } from "@/lib/data/hooks";
+import { useShares } from "@/lib/data/shares";
+import { listTabs } from "@/lib/shopping/sublists";
 import { useProductMemory, useShoppingActions, useShoppingItems } from "@/lib/data/shopping-hooks";
 import { parseEntry } from "@/lib/shopping/entry";
 import { departmentOf, frequentProducts, groupItems, recentProducts, suggestProducts, usageLabel } from "@/lib/shopping/list";
@@ -20,7 +25,16 @@ export default function ShoppingPage() {
   const itemsQuery = useShoppingItems();
   const memory = useProductMemory().data ?? [];
   const actions = useShoppingActions();
+  const toast = useToast();
   const { today, now } = useToday(useTimezone());
+
+  // Sottoliste (D77): la Spesa principale, le proprie, quelle ricevute da amici.
+  const me = useAuth().session?.user.id ?? null;
+  const tabs = listTabs(useLists().data ?? [], useShares().data ?? [], me);
+  const [selected, setSelected] = useState<string | null>(null);
+  const tab = tabs.find((t) => t.id === selected) ?? tabs[0];
+  const canEdit = tab?.canEdit ?? true;
+  const movable = tab && tab.kind !== "received" ? tabs.filter((t) => t.kind !== "received").map((t) => ({ id: t.id, name: t.name })) : [];
 
   const [text, setText] = useState("");
   // Suggerimento evidenziato con le frecce; -1 = nessuno, Invio aggiunge ciò che è scritto.
@@ -28,7 +42,7 @@ export default function ShoppingPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
-  const items = itemsQuery.data ?? [];
+  const items = (itemsQuery.data ?? []).filter((i) => !tab || i.list_id === tab.id);
   const { groups, checked } = groupItems(items);
   const toBuy = groups.reduce((n, g) => n + g.items.length, 0);
   const editing = items.find((i) => i.id === editingId);
@@ -53,13 +67,29 @@ export default function ShoppingPage() {
     if (!next.name) return;
     write("");
     input.current?.focus();
-    void actions.add(next);
+    void actions.add(next, tab?.id);
+  }
+
+  function toggle(item: (typeof items)[number]) {
+    if (!canEdit) return toast({ message: "Questa lista è solo da vedere." });
+    void actions.toggle(item);
   }
 
   return (
     <>
-      <PageHeader eyebrow="Liste" title="Spesa" muted={toBuy > 0 ? String(toBuy) : undefined} />
+      <PageHeader eyebrow="Liste" title={tab && tab.kind !== "main" ? tab.name : "Spesa"} muted={toBuy > 0 ? String(toBuy) : undefined} />
 
+      {tabs.length > 0 ? <ListTabs tabs={tabs} current={tab?.id} onSelect={setSelected} /> : null}
+      {tab ? (
+        <SublistHeader
+          key={tab.id}
+          tab={tab}
+          ownNames={tabs.filter((t) => t.kind === "own").map((t) => t.name)}
+          onGone={() => setSelected(null)}
+        />
+      ) : null}
+
+      {canEdit ? (
       <div className="relative z-10">
         <form
           onSubmit={(e) => {
@@ -134,8 +164,9 @@ export default function ShoppingPage() {
           </ul>
         ) : null}
       </div>
+      ) : null}
 
-      {frequent.length > 0 ? (
+      {canEdit && frequent.length > 0 ? (
         <section aria-label="Compri spesso" data-tour="shopping-frequent" className="flex flex-col gap-2">
           <h2 className="label-mono">Compri spesso</h2>
           <ul className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 md:-mx-10 md:px-10">
@@ -170,7 +201,10 @@ export default function ShoppingPage() {
           Carico la lista…
         </p>
       ) : items.length === 0 ? (
-        <EmptyState title="La lista è vuota." hint="Scrivi cosa ti serve: anche “2 latte d’avena” o “500 g farina”. Il reparto lo trovo io." />
+        <EmptyState
+          title="La lista è vuota."
+          hint={canEdit ? "Scrivi cosa ti serve: anche “2 latte d’avena” o “500 g farina”. Il reparto lo trovo io." : "Quando chi l’ha creata aggiunge qualcosa, lo vedi qui."}
+        />
       ) : null}
 
       {groups.map((group, i) => (
@@ -188,7 +222,7 @@ export default function ShoppingPage() {
           </h2>
           <ul className={GRID}>
             {group.items.map((item) => (
-              <ItemTile key={item.id} item={item} onToggle={() => actions.toggle(item)} onEdit={() => setEditingId(item.id)} />
+              <ItemTile key={item.id} item={item} onToggle={() => toggle(item)} onEdit={() => (canEdit ? setEditingId(item.id) : toggle(item))} />
             ))}
           </ul>
         </section>
@@ -198,6 +232,7 @@ export default function ShoppingPage() {
         <section aria-label="Nel carrello" className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-3">
             <h2 className="label-mono">Nel carrello · {checked.length}</h2>
+            {canEdit ? (
             <button
               type="button"
               onClick={() => actions.clearChecked(checked)}
@@ -205,16 +240,17 @@ export default function ShoppingPage() {
             >
               Svuota completati
             </button>
+            ) : null}
           </div>
           <ul className={GRID}>
             {checked.map((item) => (
-              <ItemTile key={item.id} item={item} onToggle={() => actions.toggle(item)} onEdit={() => setEditingId(item.id)} />
+              <ItemTile key={item.id} item={item} onToggle={() => toggle(item)} onEdit={() => (canEdit ? setEditingId(item.id) : toggle(item))} />
             ))}
           </ul>
         </section>
       ) : null}
 
-      {recent.length > 0 ? (
+      {canEdit && recent.length > 0 ? (
         <section aria-label="Acquistati di recente" className="flex flex-col gap-2">
           <h2 className="label-mono">Acquistati di recente</h2>
           <ul className="flex flex-wrap gap-1.5">
@@ -235,7 +271,7 @@ export default function ShoppingPage() {
         </section>
       ) : null}
 
-      {seasonal.length > 0 ? (
+      {canEdit && seasonal.length > 0 ? (
         <section aria-label="Di stagione" data-tour="shopping-seasonal" className="flex flex-col gap-1.5">
           <h2 className="label-mono">Di stagione a {MONTH_NAME[monthOf(today) - 1]}</h2>
           <ul className="no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto px-5 md:-mx-10 md:flex-wrap md:px-10">
@@ -263,6 +299,9 @@ export default function ShoppingPage() {
           onSave={(change) => actions.edit(editing, change)}
           onDelete={() => actions.remove(editing)}
           onClose={() => setEditingId(null)}
+          lists={movable}
+          onMove={(id, name) => void actions.move(editing, id, name)}
+          ownItem={tab?.kind !== "received"}
         />
       ) : null}
     </>
