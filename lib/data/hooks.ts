@@ -20,6 +20,7 @@ import {
   fetchProfile,
   fetchRecurrences,
   fetchTasks,
+  listsQuery,
   removeTask,
   restoreTask,
   reopenTask,
@@ -60,6 +61,11 @@ export function useProfile() {
 export function useToday(tz: string): { today: LocalDate; now: Date } {
   const now = useNow();
   return { today: localDateString(now, tz), now };
+}
+
+/** Le liste, dalla cache: le sottoliste della Spesa e quelle ricevute da amici comprese (D77). */
+export function useLists() {
+  return useQuery(listsQuery);
 }
 
 export function useAreas() {
@@ -165,7 +171,14 @@ export function useTaskActions(today: LocalDate, tz: string) {
     }
   }
 
-  const patch = (task: Task, change: TaskPatch) => apply(() => updateTask(task, change));
+  /** Un'attività condivisa da un amico si completa e si rimette da fare, il resto lo cambia chi l'ha creata (D77). */
+  function ownOnly(task: Task): boolean {
+    if (!task.foreign) return true;
+    toast({ message: "Solo chi l’ha creata può spostarla o modificarla. Puoi completarla.", tone: "warn" });
+    return false;
+  }
+
+  const patch = async (task: Task, change: TaskPatch) => ownOnly(task) && apply(() => updateTask(task, change));
   const reopen = (task: Task) => apply(() => reopenTask(task));
 
   async function complete(task: Task) {
@@ -185,6 +198,7 @@ export function useTaskActions(today: LocalDate, tz: string) {
     moveToToday: (task: Task) => patch(task, movePatch(task, today)),
     dismiss: (task: Task) => patch(task, dismissPatch()),
     remove: async (task: Task) => {
+      if (!ownOnly(task)) return false;
       const ok = await apply(() => removeTask(task));
       if (ok) toast({ message: "Attività eliminata", actionLabel: "Annulla", onAction: () => apply(() => restoreTask(task)) });
       return ok;

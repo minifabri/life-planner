@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/form";
+import { Button, Segmented } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { FriendAvatar } from "@/components/sharing/friend-avatar";
 import { useShareAction } from "@/components/sharing/use-share-action";
 import { useConnections } from "@/lib/data/friends";
-import { shareItem, useShares } from "@/lib/data/shares";
+import { setShareRole, shareItem, useShares } from "@/lib/data/shares";
 import { displayName, groupConnections, type Connection } from "@/lib/sharing/friends";
 import { shareMessage, sharedWith, type ShareTarget } from "@/lib/sharing/shares";
 
@@ -22,6 +22,9 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
   const { act, busy } = useShareAction();
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
+  // Per le liste (D77): chi riceve può modificarla, o solo vederla.
+  const [role, setRole] = useState<"edit" | "view">("edit");
+  const isList = type === "list";
 
   const current = sharedWith(shares.data ?? [], type, id);
   const taken = new Set(current.map((s) => s.other_id));
@@ -31,14 +34,25 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
     if (!friend.other_id) return;
     setSending(friend.other_id);
     try {
-      const result = await shareItem(type, id, friend.other_id);
-      toast({ message: shareMessage(result, friend), tone: result === "sent" || result === "already" ? undefined : "warn" });
+      const result = await shareItem(type, id, friend.other_id, isList ? role : "view");
+      toast({ message: shareMessage(result, friend, type), tone: result === "sent" || result === "already" ? undefined : "warn" });
     } catch {
-      toast({ message: shareMessage("network", friend), tone: "warn" });
+      toast({ message: shareMessage("network", friend, type), tone: "warn" });
     } finally {
       setSending(null);
     }
   }
+
+  async function changeRole(shareId: string, next: "edit" | "view") {
+    try {
+      await setShareRole(shareId, next);
+    } catch {
+      toast({ message: "Non cambiato: serve la connessione. Riprova.", tone: "warn" });
+    }
+  }
+
+  const status = (accepted: boolean) =>
+    !accepted ? "In attesa di risposta" : type === "list" ? "Ce l’ha nella sua Spesa" : "Ce l’ha nella sua agenda";
 
   return (
     <section aria-label="Condivisione" className="flex flex-col gap-2 border-t border-line pt-3">
@@ -51,8 +65,13 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
               <FriendAvatar person={s} size={24} />
               <span className="min-w-0 flex-1 text-sm">
                 <span className="break-words">{displayName(s)}</span>
-                <span className="block text-xs text-text-3">{s.status === "accepted" ? "Lo vede nella sua agenda" : "In attesa di risposta"}</span>
+                <span className="block text-xs text-text-3">{status(s.status === "accepted")}</span>
               </span>
+              {isList ? (
+                <Button variant="quiet" onClick={() => void changeRole(s.id, s.role === "edit" ? "view" : "edit")}>
+                  {s.role === "edit" ? "Può modificare" : "Solo vedere"}
+                </Button>
+              ) : null}
               <Button variant="quiet" disabled={busy === s.id} onClick={() => void act(s, "revoke")}>
                 Smetti
               </Button>
@@ -74,10 +93,29 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
           .
         </p>
       ) : available.length === 0 ? (
-        <p className="text-sm text-text-2">L’hai già condiviso con tutti i tuoi amici.</p>
+        <p className="text-sm text-text-2">Già condiviso con tutti i tuoi amici.</p>
       ) : (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs text-text-2">Con chi? Vedrà l’evento dopo aver accettato, senza poterlo modificare.</p>
+          {isList ? (
+            <Segmented
+              label="Cosa può fare"
+              value={role}
+              onChange={setRole}
+              options={[
+                { value: "edit", label: "Può modificare" },
+                { value: "view", label: "Solo vedere" },
+              ]}
+            />
+          ) : null}
+          <p className="text-xs text-text-2">
+            {type === "task"
+              ? "Con chi? Dopo aver accettato potrà completarla per tutti, non modificarla."
+              : type === "list"
+                ? role === "edit"
+                  ? "Con chi? Dopo aver accettato potrà aggiungere, spuntare e togliere articoli."
+                  : "Con chi? Dopo aver accettato vedrà la lista, senza modificarla."
+                : "Con chi? Vedrà l’evento dopo aver accettato, senza poterlo modificare."}
+          </p>
           <ul className="flex flex-wrap gap-2">
             {available.map((f) => (
               <li key={f.id}>

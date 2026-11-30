@@ -30,6 +30,10 @@ function diffDays(a, b) {
 function isoWeekday(d) {
   return new Date(toUtc(d)).getUTCDay() || 7;
 }
+function endOfMonth(d) {
+  const [y, m] = d.split("-").map(Number);
+  return fromUtc(Date.UTC(y, m, 0));
+}
 function fmt(d, options) {
   return new Intl.DateTimeFormat("it-IT", { ...options, timeZone: "UTC" }).format(toUtc(d));
 }
@@ -46,6 +50,14 @@ function relativeDay(d, today) {
   if (delta === -1) return "ieri";
   if (delta > 1 && delta < 7) return weekdayName(d);
   return shortDate(d);
+}
+function dueLabel(due, today) {
+  const delta = diffDays(due, today);
+  if (delta === 0) return "entro oggi";
+  if (delta === 1) return "entro domani";
+  if (delta > 1 && delta < 7) return `entro ${weekdayName(due)}`;
+  if (delta >= 7 && due === endOfMonth(today)) return "entro fine mese";
+  return `entro il ${shortDate(due)}`;
 }
 function startOfLocalDay(d, tz = DEFAULT_TZ) {
   return atLocalTime(d, "00:00", tz);
@@ -340,11 +352,13 @@ function planFriendReminders(input, from, to, shift) {
 
 // lib/sharing/shares.ts
 function shareWhen(s, today, tz) {
+  if (s.task_date) return s.task_time ? `${relativeDay(s.task_date, today)} alle ${shortTime(trimTime(s.task_time))}` : relativeDay(s.task_date, today);
+  if (s.due_date) return dueLabel(s.due_date, today);
   if (s.all_day && s.start_date) return `${relativeDay(s.start_date, today)}, tutto il giorno`;
   if (!s.start_at) return "";
   const start = new Date(s.start_at);
   const day = localDateString(start, tz);
-  const time = localTimeString(start, tz).replace(/^0(\d)/, "$1").replace(/:00$/, "");
+  const time = shortTime(localTimeString(start, tz));
   const evening = Number(localTimeString(start, tz).slice(0, 2)) >= 18;
   const when = day === today && evening ? "stasera" : relativeDay(day, today);
   return `${when} alle ${time}`;
@@ -352,6 +366,9 @@ function shareWhen(s, today, tz) {
 function shareSummary(s, today, tz) {
   const when = shareWhen(s, today, tz);
   return when ? `${s.title}, ${when}` : s.title;
+}
+function shortTime(hhmm) {
+  return hhmm.replace(/^0(\d)/, "$1").replace(/:00$/, "");
 }
 function planShareReminders(input, from, to, tz, shift) {
   const out = [];

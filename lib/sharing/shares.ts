@@ -2,7 +2,7 @@
  * Condivisione con consenso (D77, incremento 43): come si leggono le righe di `my_shares()`, come le scelte
  * di chi riceve si applicano agli eventi condivisi, i testi delle card e dei toast, le notifiche. Puro, senza rete.
  */
-import { relativeDay, localTimeString, type LocalDate } from "../dates/local";
+import { dueLabel, relativeDay, localTimeString, trimTime, type LocalDate } from "../dates/local";
 import { localDateString } from "../dates/today";
 import type { Attention } from "../supabase/types";
 import { displayName } from "./friends";
@@ -27,6 +27,10 @@ export type Share = {
   all_day: boolean | null;
   start_date: string | null;
   tz: string | null;
+  /** Per le attività: giorno, ora e scadenza. */
+  task_date?: string | null;
+  task_time?: string | null;
+  due_date?: string | null;
   /** Solo per chi riceve: la sua area e la sua attenzione (null: nessuna area, la stessa attenzione dell'evento). */
   recipient_area_id: string | null;
   recipient_attention: Attention | null;
@@ -104,40 +108,61 @@ export function applyShares<T extends Shareable>(rows: readonly T[], shares: rea
   });
 }
 
+/**
+ * Un'attività si condivide se è scritta a mano o da un modello, senza ricorrenza, non riservata e non scartata:
+ * quelle nate da pasti, lavatrici, urgenti, lezioni e resi seguono la vita di chi le ha (D77). Lo ricontrolla il server.
+ */
+export function canShareTask(t: { source: string; recurrence_id: string | null; is_private: boolean; status: string; deleted_at: string | null }): boolean {
+  return (t.source === "manual" || t.source === "template") && !t.recurrence_id && !t.is_private && t.status !== "dismissed" && !t.deleted_at;
+}
+
 /** Vero se la riga è di un'altra persona: la vedo, non la modifico. Senza `owner_id` (creata offline) è mia. */
 export function isForeign(row: { owner_id?: string }, me: string | null): boolean {
   return !!row.owner_id && !!me && row.owner_id !== me;
 }
 
+/** I campi che dicono quando cade una cosa condivisa: evento (inizio) o attività (giorno, ora, scadenza). */
+type When = Pick<Share, "start_at" | "all_day" | "start_date"> & Partial<Pick<Share, "task_date" | "task_time" | "due_date">>;
+
 /**
  * Quando cade la cosa condivisa, per la card: «stasera alle 21», «domani alle 9:30», «sabato, tutto il giorno».
- * Vuoto se non ha una data (attività senza giorno, liste).
+ * Per le attività: «domani alle 18», «oggi», «entro venerdì». Vuoto se non ha una data.
  */
-export function shareWhen(s: Pick<Share, "start_at" | "all_day" | "start_date">, today: LocalDate, tz: string): string {
+export function shareWhen(s: When, today: LocalDate, tz: string): string {
+  if (s.task_date) return s.task_time ? `${relativeDay(s.task_date, today)} alle ${shortTime(trimTime(s.task_time))}` : relativeDay(s.task_date, today);
+  if (s.due_date) return dueLabel(s.due_date, today);
   if (s.all_day && s.start_date) return `${relativeDay(s.start_date, today)}, tutto il giorno`;
   if (!s.start_at) return "";
   const start = new Date(s.start_at);
   const day = localDateString(start, tz);
-  const time = localTimeString(start, tz).replace(/^0(\d)/, "$1").replace(/:00$/, "");
+  const time = shortTime(localTimeString(start, tz));
   const evening = Number(localTimeString(start, tz).slice(0, 2)) >= 18;
   const when = day === today && evening ? "stasera" : relativeDay(day, today);
   return `${when} alle ${time}`;
 }
 
 /** «Teatro, stasera alle 21»: il titolo e il quando, per la card e per la notifica. */
-export function shareSummary(s: Pick<Share, "title" | "start_at" | "all_day" | "start_date">, today: LocalDate, tz: string): string {
+export function shareSummary(s: When & Pick<Share, "title">, today: LocalDate, tz: string): string {
   const when = shareWhen(s, today, tz);
   return when ? `${s.title}, ${when}` : s.title;
 }
 
+/** «09:30» → «9:30», «21:00» → «21». */
+function shortTime(hhmm: string): string {
+  return hhmm.replace(/^0(\d)/, "$1").replace(/:00$/, "");
+}
+
+/** Le parole per una cosa condivisa: «l'evento», «l'attività». */
+const NOUN: Record<ShareTarget, string> = { event: "l’evento", task: "l’attività", list: "la lista" };
+
 /** Cosa dire dopo «Condividi». */
-export function shareMessage(result: ShareResult | "network", who: Pick<Share, "name" | "email">): string {
+export function shareMessage(result: ShareResult | "network", who: Pick<Share, "name" | "email">, type: ShareTarget = "event"): string {
   const name = displayName(who);
   switch (result) {
     case "sent":
-      return `Richiesta inviata a ${name}. Lo vedrà quando accetta.`;
+      return `Richiesta inviata a ${name}. Vedrà ${NOUN[type]} quando accetta.`;
     case "already":
-      return `${name} lo vede già.`;
+      return `${name} vede già ${NOUN[type]}.`;
     case "not_friend":
       return `${name} non è tra i tuoi amici.`;
     case "not_allowed":
@@ -148,20 +173,31 @@ export function shareMessage(result: ShareResult | "network", who: Pick<Share, "
 }
 
 /** Il testo del toast dopo una risposta o una modifica. */
-export function shareAnswerMessage(answer: ShareAnswer, s: Pick<Share, "name" | "email" | "title">): string {
+export function shareAnswerMessage(answer: ShareAnswer, s: Pick<Share, "name" | "email" | "title"> & Partial<Pick<Share, "target_type">>): string {
   const who = displayName(s);
   switch (answer) {
     case "accept":
-      return `«${s.title}» adesso è anche nella tua agenda.`;
+      return s.target_type === "list" ? `«${s.title}» adesso è nella tua Spesa.` : `«${s.title}» adesso è anche nella tua agenda.`;
     case "decline":
       return "Rifiutato. Non te lo riproponiamo.";
     case "leave":
-      return `«${s.title}» non è più nella tua agenda.`;
+      return s.target_type === "list" ? `«${s.title}» non è più nella tua Spesa.` : `«${s.title}» non è più nella tua agenda.`;
     case "revoke":
       return `Non condividi più «${s.title}» con ${who}.`;
     case "undo":
       return "Annullato.";
   }
+}
+
+/**
+ * Chi ha completato un'attività condivisa, se non sono io: «Fatta da Ada». Il nome viene dalla condivisione
+ * (chi me l'ha mandata, o una delle persone a cui l'ho mandata); se non lo conosco, «Fatta da un'altra persona».
+ */
+export function doneBy(task: { status: string; completed_by?: string | null } & ShareInfo, me: string | null): string | null {
+  if (task.status !== "done" || !task.completed_by || task.completed_by === me) return null;
+  const people = [...(task.shared_from ? [task.shared_from] : []), ...(task.shared_with ?? [])];
+  const who = people.find((p) => p.personId === task.completed_by);
+  return who ? `Fatta da ${displayName(who)}` : "Fatta da un’altra persona";
 }
 
 /** Le risposte che si annullano dal toast (entro un'ora, lo stesso limite del server). */
@@ -174,7 +210,7 @@ export function canUndoShare(answer: ShareAnswer): boolean {
 // ---------------------------------------------------------------
 
 /** Una richiesta di condivisione ricevuta, o una mia accettata, vista dal server. */
-export type ShareEvent = Pick<Share, "title" | "start_at" | "all_day" | "start_date"> & {
+export type ShareEvent = When & Pick<Share, "title"> & {
   id: string;
   name: string | null;
   email: string;

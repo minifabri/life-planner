@@ -15,17 +15,26 @@ export function ItemEditor({
   onSave,
   onDelete,
   onClose,
+  lists = [],
+  onMove,
+  ownItem = true,
 }: {
   item: ShoppingItem;
   onSave: (change: Change) => void;
   onDelete: () => void;
   onClose: () => void;
+  /** Le liste in cui si può spostare l'articolo (la Spesa e le proprie sottoliste, D77). */
+  lists?: { id: string; name: string }[];
+  onMove?: (listId: string, listName: string) => void;
+  /** Falso per un articolo di una lista ricevuta: niente «Urgente», che resta di chi possiede la lista. */
+  ownItem?: boolean;
 }) {
   const [name, setName] = useState(item.name);
   const [quantity, setQuantity] = useState(item.quantity ?? "");
   // Senza un reparto scelto si parte da quello riconosciuto dal nome.
   const [department, setDepartment] = useState(() => departmentOf(item.name, item.department));
   const [urgent, setUrgent] = useState(item.urgent);
+  const [listId, setListId] = useState(item.list_id);
 
   // Un reparto arrivato da fuori (non tra quelli proposti) resta selezionabile.
   const known = (DEPARTMENTS as readonly string[]).includes(item.department ?? "");
@@ -39,6 +48,8 @@ export function ItemEditor({
           e.preventDefault();
           if (!name.trim()) return;
           onSave({ name: name.trim(), quantity: quantity.trim() || null, department, urgent });
+          const target = lists.find((l) => l.id === listId);
+          if (target && listId !== item.list_id) onMove?.(target.id, target.name);
           onClose();
         }}
       >
@@ -95,6 +106,19 @@ export function ItemEditor({
           <p className="text-xs text-text-3">La prossima volta questo articolo andrà da solo nel suo reparto.</p>
         </div>
 
+        {lists.length > 1 && onMove ? (
+          <Field label="Lista" htmlFor="shopping-list">
+            <select id="shopping-list" value={listId} onChange={(e) => setListId(e.target.value)} className={inputClass}>
+              {lists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+
+        {ownItem ? (
         <div className="flex flex-col gap-1.5">
           <button
             type="button"
@@ -115,6 +139,7 @@ export function ItemEditor({
                 : "Diventa un'attività da fare entro due giorni."}
           </p>
         </div>
+        ) : null}
 
         <div className="flex items-center justify-between gap-2">
           <Button

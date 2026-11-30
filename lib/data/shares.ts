@@ -48,10 +48,13 @@ export function useShares() {
 async function refresh() {
   await queryClient.invalidateQueries({ queryKey: SHARES_KEY });
   await queryClient.invalidateQueries({ queryKey: ["events"] });
+  await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+  await queryClient.invalidateQueries({ queryKey: ["lists"] });
+  await queryClient.invalidateQueries({ queryKey: ["shopping-items"] });
 }
 
-export async function shareItem(type: ShareTarget, id: string, recipient: string): Promise<ShareResult> {
-  const { data, error } = await getSupabase().rpc("share_item", { p_type: type, p_id: id, p_recipient: recipient, p_role: "view" });
+export async function shareItem(type: ShareTarget, id: string, recipient: string, role: "view" | "edit" = "view"): Promise<ShareResult> {
+  const { data, error } = await getSupabase().rpc("share_item", { p_type: type, p_id: id, p_recipient: recipient, p_role: role });
   if (error) throw new Error(error.message);
   await refresh();
   return RESULTS.find((r) => r === data) ?? "sent";
@@ -59,6 +62,13 @@ export async function shareItem(type: ShareTarget, id: string, recipient: string
 
 export async function respondShare(id: string, answer: ShareAnswer): Promise<void> {
   const { error } = await getSupabase().rpc("respond_share", { p_id: id, p_answer: answer });
+  await refresh();
+  if (error) throw new Error(error.message);
+}
+
+/** Per le liste: «Può modificare» o sola vista, anche dopo aver condiviso. */
+export async function setShareRole(id: string, role: "view" | "edit"): Promise<void> {
+  const { error } = await getSupabase().rpc("set_share_role", { p_id: id, p_role: role });
   await refresh();
   if (error) throw new Error(error.message);
 }
