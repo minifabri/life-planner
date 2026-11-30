@@ -63,29 +63,29 @@ as $$
 declare
   me uuid := auth.uid();
   my_email text;
-  email text := lower(trim(coalesce(p_email, '')));
+  wanted text := lower(trim(coalesce(p_email, '')));
   target uuid;
   existing public.connections;
 begin
   if me is null then
     raise exception 'not authenticated' using errcode = '42501';
   end if;
-  if char_length(email) not between 3 and 254 or email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then
+  if char_length(wanted) not between 3 and 254 or wanted !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then
     return 'invalid';
   end if;
   select lower(u.email) into my_email from auth.users u where u.id = me;
-  if email = my_email then
+  if wanted = my_email then
     return 'self';
   end if;
 
-  select u.id into target from auth.users u where lower(u.email) = email;
+  select u.id into target from auth.users u where lower(u.email) = wanted;
 
   if target is not null then
     select * into existing from public.connections c
     where least(c.requester_id, c.addressee_id) = least(me, target)
       and greatest(c.requester_id, c.addressee_id) = greatest(me, target);
   else
-    select * into existing from public.connections c where c.requester_id = me and c.addressee_email = email;
+    select * into existing from public.connections c where c.requester_id = me and c.addressee_email = wanted;
   end if;
 
   if existing.id is not null then
@@ -117,7 +117,7 @@ begin
   end if;
 
   insert into public.connections (requester_id, requester_email, addressee_id, addressee_email)
-  values (me, coalesce(my_email, ''), target, email);
+  values (me, coalesce(my_email, ''), target, wanted);
   return 'sent';
 end;
 $$;

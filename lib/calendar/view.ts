@@ -183,8 +183,9 @@ export function periodTasks(tasks: Task[], from: LocalDate, to: LocalDate, today
 }
 
 /** Un evento si può spostare di giorno solo se è nato nell'app e non è una serie. */
-export function canMoveEvent(event: Pick<EventRow, "source" | "rrule">): boolean {
-  return event.source === "app" && !event.rrule;
+export function canMoveEvent(event: Pick<EventRow, "source" | "rrule" | "foreign">): boolean {
+  // Un evento condiviso da un amico lo sposta solo chi l'ha creato (D77).
+  return event.source === "app" && !event.rrule && !event.foreign;
 }
 
 function shiftInstant(iso: string, days: number, tz: string): string {

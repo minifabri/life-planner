@@ -9,8 +9,10 @@ import { shoppingTaskRemovedOps, shoppingTaskRestoredOps, shoppingTaskToggledOps
 import { getSupabase } from "../supabase/client";
 import { commit, commitDirect, withPendingEvents, withPendingRecurrences, withPendingTasks } from "../sync/engine";
 import { byId, type DayEvents, type Op, type Row, type Table } from "../sync/ops";
+import { applyShares } from "../sharing/shares";
 import { completePatch, reopenPatch } from "../tasks/actions";
 import { queryClient } from "./query-client";
+import { currentShares, currentUserId } from "./shares";
 import type {
   Area,
   EventException,
@@ -59,7 +61,13 @@ export type { DayEvents };
 
 /** Eventi che possono toccare i giorni da `day` a `to`: quelli vicini, quelli di tutto il giorno recenti e tutte le serie. */
 export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = day): Promise<DayEvents> {
-  const events: EventRow[] = check(await eventsFilter(getSupabase().from("events").select("*"), day, tz, to).eq("is_private", false));
+  const [rows, shares, me] = await Promise.all([
+    eventsFilter(getSupabase().from("events").select("*"), day, tz, to).eq("is_private", false),
+    currentShares(),
+    currentUserId(),
+  ]);
+  // Gli eventi condivisi da amici arrivano con la RLS (D77): prendono l'area e l'attenzione scelte da chi li riceve.
+  const events = applyShares(check(rows) as EventRow[], shares, "event", me);
   const data = await withPendingEvents({ events, exceptions: await fetchExceptions(events) }, day, tz, to);
   // Lo stesso evento su Google e su iCloud si mostra una volta sola, quello di Google (D73).
   return { ...data, events: withoutIcloudDuplicates(data.events) };

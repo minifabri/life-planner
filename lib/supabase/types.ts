@@ -1,3 +1,4 @@
+import type { ShareInfo } from "../sharing/shares";
 /** Righe delle tabelle usate dal client (vedi supabase/migrations). */
 
 import type { LessonDetails } from "../imayoga/map";
@@ -125,6 +126,8 @@ export type EventKind = "event" | "shipment" | "birthday" | "appointment" | "tra
 
 export type EventRow = {
   id: string;
+  /** Chi l'ha creato. Manca solo sulle righe create offline e non ancora inviate (che sono mie). */
+  owner_id?: string;
   title: string;
   notes: string | null;
   location: string | null;
@@ -152,7 +155,7 @@ export type EventRow = {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
-};
+} & ShareInfo;
 
 export type EventException = {
   id: string;

@@ -8,6 +8,7 @@ import { planMedicineReminders } from "../medicines/reminders";
 import { slotTimes } from "../medicines/schedule";
 import { eveningHeading, morningOverview } from "../today/overview";
 import { planFriendReminders, type FriendEvent } from "../sharing/friends";
+import { planShareReminders, type ShareEvent } from "../sharing/shares";
 
 /**
  * Calcolo delle notifiche (technical-design.md, 7.2; Product Definition 5.4).
@@ -52,6 +53,8 @@ export type PlanInput = {
   doses?: MedicineDose[];
   /** Amici (D77): richieste ricevute ancora in attesa e richieste proprie appena accettate. */
   friends?: { incoming: FriendEvent[]; accepted: FriendEvent[] };
+  /** Condivisioni (D77): richieste ricevute ancora in attesa e condivisioni proprie appena accettate. */
+  shares?: { incoming: ShareEvent[]; accepted: ShareEvent[] };
 };
 
 export type PlannedReminder = {
@@ -260,6 +263,9 @@ export function planReminders(input: PlanInput, from: Date, to: Date): PlannedRe
   // un'attività o un evento dietro: nel registro risultano `digest`, la chiave dice di cosa si tratta.
   if (input.friends) {
     for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
+  }
+  if (input.shares) {
+    for (const r of planShareReminders(input.shares, from, to, tz, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
   }
 
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());

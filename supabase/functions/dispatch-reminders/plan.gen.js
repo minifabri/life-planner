@@ -338,6 +338,40 @@ function planFriendReminders(input, from, to, shift) {
   return out;
 }
 
+// lib/sharing/shares.ts
+function shareWhen(s, today, tz) {
+  if (s.all_day && s.start_date) return `${relativeDay(s.start_date, today)}, tutto il giorno`;
+  if (!s.start_at) return "";
+  const start = new Date(s.start_at);
+  const day = localDateString(start, tz);
+  const time = localTimeString(start, tz).replace(/^0(\d)/, "$1").replace(/:00$/, "");
+  const evening = Number(localTimeString(start, tz).slice(0, 2)) >= 18;
+  const when = day === today && evening ? "stasera" : relativeDay(day, today);
+  return `${when} alle ${time}`;
+}
+function shareSummary(s, today, tz) {
+  const when = shareWhen(s, today, tz);
+  return when ? `${s.title}, ${when}` : s.title;
+}
+function planShareReminders(input, from, to, tz, shift) {
+  const out = [];
+  const add = (r, at, body) => {
+    const fireAt = shift(new Date(at));
+    if (fireAt > from && fireAt <= to) out.push({ ...r, fireAt, body: body(localDateString(fireAt, tz)) });
+  };
+  for (const s of input.incoming) {
+    add(
+      { key: `share:${s.id}`, targetId: s.id, title: `${displayName(s)} vuole condividere con te`, url: "/today" },
+      s.at,
+      (today) => shareSummary(s, today, tz)
+    );
+  }
+  for (const s of input.accepted) {
+    add({ key: `share-ok:${s.id}`, targetId: s.id, title: "Condivisione accettata", url: "/today" }, s.at, () => `${displayName(s)} ha accettato: ${s.title}`);
+  }
+  return out;
+}
+
 // lib/reminders/plan.ts
 function inQuietHours(time, start, end) {
   const [t, s, e] = [trimTime(time), trimTime(start), trimTime(end)];
@@ -493,6 +527,9 @@ function planReminders(input, from, to) {
   }
   if (input.friends) {
     for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
+  }
+  if (input.shares) {
+    for (const r of planShareReminders(input.shares, from, to, tz, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
   }
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
 }
