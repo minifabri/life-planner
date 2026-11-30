@@ -1,0 +1,100 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/form";
+import { useToast } from "@/components/ui/toast";
+import { FriendAvatar } from "@/components/sharing/friend-avatar";
+import { useShareAction } from "@/components/sharing/use-share-action";
+import { useConnections } from "@/lib/data/friends";
+import { shareItem, useShares } from "@/lib/data/shares";
+import { displayName, groupConnections, type Connection } from "@/lib/sharing/friends";
+import { shareMessage, sharedWith, type ShareTarget } from "@/lib/sharing/shares";
+
+/**
+ * «Condividi» nel dettaglio di una cosa propria (D77): con chi è già condivisa (in attesa o accettata, con
+ * «Smetti»), e gli amici a cui mandarla con un tocco. Chi riceve deve accettare. Serve la connessione.
+ */
+export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
+  const toast = useToast();
+  const shares = useShares();
+  const friends = groupConnections(useConnections().data ?? []).friends;
+  const { act, busy } = useShareAction();
+  const [open, setOpen] = useState(false);
+  const [sending, setSending] = useState<string | null>(null);
+
+  const current = sharedWith(shares.data ?? [], type, id);
+  const taken = new Set(current.map((s) => s.other_id));
+  const available = friends.filter((f) => f.other_id && !taken.has(f.other_id));
+
+  async function send(friend: Connection) {
+    if (!friend.other_id) return;
+    setSending(friend.other_id);
+    try {
+      const result = await shareItem(type, id, friend.other_id);
+      toast({ message: shareMessage(result, friend), tone: result === "sent" || result === "already" ? undefined : "warn" });
+    } catch {
+      toast({ message: shareMessage("network", friend), tone: "warn" });
+    } finally {
+      setSending(null);
+    }
+  }
+
+  return (
+    <section aria-label="Condivisione" className="flex flex-col gap-2 border-t border-line pt-3">
+      <h3 className="text-xs text-text-2">Condiviso con</h3>
+      {current.length === 0 ? <p className="text-sm text-text-3">Nessuno, per ora.</p> : null}
+      {current.length > 0 ? (
+        <ul className="flex flex-col divide-y divide-line">
+          {current.map((s) => (
+            <li key={s.id} className="flex min-h-11 items-center gap-2.5 py-1.5">
+              <FriendAvatar person={s} size={24} />
+              <span className="min-w-0 flex-1 text-sm">
+                <span className="break-words">{displayName(s)}</span>
+                <span className="block text-xs text-text-3">{s.status === "accepted" ? "Lo vede nella sua agenda" : "In attesa di risposta"}</span>
+              </span>
+              <Button variant="quiet" disabled={busy === s.id} onClick={() => void act(s, "revoke")}>
+                Smetti
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {!open ? (
+        <div>
+          <Button onClick={() => setOpen(true)}>Condividi</Button>
+        </div>
+      ) : friends.length === 0 ? (
+        <p className="text-sm text-text-2">
+          Per condividere servono degli amici.{" "}
+          <Link href="/settings#amici" className="underline underline-offset-2">
+            Aggiungili in Impostazioni › Amici
+          </Link>
+          .
+        </p>
+      ) : available.length === 0 ? (
+        <p className="text-sm text-text-2">L’hai già condiviso con tutti i tuoi amici.</p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs text-text-2">Con chi? Vedrà l’evento dopo aver accettato, senza poterlo modificare.</p>
+          <ul className="flex flex-wrap gap-2">
+            {available.map((f) => (
+              <li key={f.id}>
+                <button
+                  type="button"
+                  disabled={sending === f.other_id}
+                  onClick={() => void send(f)}
+                  className="flex min-h-11 items-center gap-2 rounded-full border border-line bg-surface px-3 text-sm hover:bg-surface-2 disabled:opacity-50"
+                >
+                  <FriendAvatar person={f} size={22} />
+                  {displayName(f)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

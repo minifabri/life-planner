@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/icon";
 import { AttentionMark, Diamond } from "@/components/ui/marks";
 import { WorkoutIcon } from "@/components/workouts/workout-row";
 import type { EditorDraft, EditorTarget } from "@/components/today/item-editor";
+import { SharedMark } from "@/components/sharing/shared-mark";
 import { canMoveEvent, hourRange, layoutBlocks, slotAt, timeToMinutes, timedBlocks, type DayView } from "@/lib/calendar/view";
 import { formatDuration, shortDate, trimTime, weekdayName, type LocalDate } from "@/lib/dates/local";
 import { daySigns, signsText } from "@/lib/days/marks";
@@ -177,6 +178,7 @@ export function WeekGrid({
                       </span>
                       {o.event.kind !== "event" ? <span className="sr-only">{KIND_LABEL[o.event.kind]}: </span> : null}
                       <span className="min-w-0 break-words font-medium">{displayTitle(o.event)}</span>
+                      <SharedMark item={o.event} size={16} />
                       <AttentionMark level={o.event.attention} />
                     </button>
                   </li>
@@ -270,6 +272,7 @@ export function WeekGrid({
                               </span>
                               {o.event.kind !== "event" ? <span className="sr-only">{KIND_LABEL[o.event.kind]}: </span> : null}
                               <span className="min-w-0 flex-1 truncate font-medium">{displayTitle(o.event)}</span>
+                              <SharedMark item={o.event} size={16} />
                               <AttentionMark level={o.event.attention} />
                             </span>
                             <span className="truncate text-xs text-text-2">

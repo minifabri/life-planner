@@ -373,3 +373,18 @@ describe("amici (D77)", () => {
     ]);
   });
 });
+
+describe("condivisioni (D77)", () => {
+  it("una richiesta di condivisione dice chi e cosa; di notte aspetta la fine del silenzio", () => {
+    const shares = {
+      incoming: [
+        { id: "s1", name: "Ada", email: "a@x.it", title: "Teatro", start_at: at("2026-11-30", "21:00").toISOString(), all_day: false, start_date: null, at: at("2026-11-29", "23:10").toISOString() },
+      ],
+      accepted: [],
+    };
+    const input: PlanInput = { settings, tasks: [], events: [], exceptions: [], shares };
+    expect(planReminders(input, at("2026-11-29", "23:09"), at("2026-11-29", "23:20"))).toEqual([]);
+    const r = planReminders(input, at("2026-11-30", "07:25"), at("2026-11-30", "07:35"));
+    expect(r.map((x) => [x.key, x.targetType, x.title, x.body])).toEqual([["share:s1", "digest", "Ada vuole condividere con te", "Teatro, stasera alle 21"]]);
+  });
+});

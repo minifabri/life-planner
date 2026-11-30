@@ -3,6 +3,7 @@
 import { areaTintStyle } from "@/components/today/task-row";
 import { Icon } from "@/components/ui/icon";
 import { KindIcon } from "@/components/today/quiet-events";
+import { SharedMark } from "@/components/sharing/shared-mark";
 import { AttentionMark } from "@/components/ui/marks";
 import type { Occurrence } from "@/lib/events/day";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
@@ -32,6 +33,7 @@ export function EventBlock({ occurrence, area, past = false, onOpen }: { occurre
               <span className="sr-only">Riservato</span>
             </span>
           ) : null}
+          <SharedMark item={event} />
           <AttentionMark level={event.attention} />
         </span>
         <span className="text-xs text-text-3">{[when, area?.name, event.location].filter(Boolean).join(" · ")}</span>

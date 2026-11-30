@@ -7,6 +7,8 @@ import { PushOffer } from "@/components/pwa/push-offer";
 import { Button, Field, Segmented, inputClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
 import { LessonSheet } from "@/components/today/lesson-sheet";
+import { SharePanel } from "@/components/sharing/share-panel";
+import { SharedEventSheet } from "@/components/sharing/shared-event-sheet";
 import { KindIcon } from "@/components/today/quiet-events";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
@@ -179,6 +181,8 @@ type EditorProps = {
 export function ItemEditor(props: EditorProps) {
   const { target } = props;
   const reserved = target.kind === "task" ? target.task.is_private : target.kind === "event" && target.occurrence.event.is_private;
+  // Un evento condiviso da un amico si vede e basta (D77): si scelgono solo la propria area e attenzione.
+  if (target.kind === "event" && target.occurrence.event.foreign) return <SharedEventSheet occurrence={target.occurrence} onClose={props.onClose} />;
   return reserved ? <PrivateItemEditor {...props} /> : <ItemForm {...props} />;
 }
 
@@ -414,6 +418,7 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
             ? "Questo evento arriva dal calendario dell’iPhone (iCloud) e si modifica lì."
             : "Questo evento arriva da Google Calendar e si modifica lì."}
         </p>
+        <SharePanel type="event" id={event.id} />
       </Sheet>
     );
   }
@@ -743,6 +748,8 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
           ) : null}
         </div>
       ) : null}
+
+      {event && !event.is_private && !confirmDelete ? <SharePanel type="event" id={event.id} /> : null}
     </Sheet>
   );
 }
