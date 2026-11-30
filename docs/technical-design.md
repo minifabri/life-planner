@@ -237,7 +237,7 @@ unique (owner_id, health_id)
 ```
 id, owner_id, kind text check in ('shopping','wishlist'), name
 ```
-(La condivisione futura aggiungerà `list_members(list_id, user_id, role)` e policy RLS basate sull'appartenenza.)
+(La condivisione, D77, userà la tabella generale `shares` invece di `list_members`, e `lists.parent_id` per le sottoliste della Spesa: vedi incrementi 42–45.)
 
 **shopping_items**
 ```
@@ -1137,6 +1137,17 @@ L'ordine segue l'uso quotidiano: dopo l'incremento 5 l'app sostituisce già prom
 - Impostazioni › Notifiche: `components/pwa/install-hint.tsx` mostra su iPhone i passi di Safari, su Android il pulsante «Installa l'app» quando Chrome lo offre, altrimenti i passi dal menu ⋮ (e una riga per Samsung Internet). Installata o su desktop: niente.
 - Salute di Apple nascosta su Android, salvo un collegamento già fatto. Testi del login e delle notifiche validi per tutti e due i telefoni.
 - **[DA VERIFICARE]** su un telefono Android vero: installazione da Chrome, accesso con password e con codice, notifica di prova, blocco del Log con impronta (WebAuthn), Spesa offline.
+
+**Incrementi 42–45 — Amici e condivisione con consenso** *(pianificati il 30 novembre 2026, su richiesta di Bibi, D77; da iniziare solo con il via esplicito)*
+- **Principio**: si condivide la riga vera, non una copia. La RLS diventa `owner_id = auth.uid() or shared_with_me(target_type, target_id, min_role)`; la funzione (`security definer`, `stable`) legge `shares` con `status = 'accepted'` ed evita la ricorsione tra policy. Il client non filtra per proprietario, quindi le cose condivise compaiono da sole nelle letture e nella cache offline; vanno controllati uno per uno i punti che oggi danno per scontato «questa riga è mia»: `dispatch-reminders`, i trigger che creano attività (pasti, urgenti, lavatrici), `product_memory`, export, ricerca, scrittura verso Google Calendar.
+- **`connections`**: `id, requester_id, addressee_id, status ('pending','accepted','declined','blocked'), created_at, responded_at`, una riga per coppia. Richiesta con la funzione `request_connection(email)` (`security definer`; risponde sempre «inviata», massimo 20 richieste in attesa). Nomi degli amici con `my_friends()` (nome e iniziale, mai l'email).
+- **`shares`**: `id, owner_id, recipient_id, target_type ('event','task','list'), target_id, role ('view','edit'), status ('pending','accepted','declined','left','revoked'), recipient_area_id, recipient_attention, hidden, created_at, responded_at, notified_at`, unica per `(target_type, target_id, recipient_id)`. Insert solo verso un amico accettato e per una cosa propria; chi riceve aggiorna solo `status` e le sue scelte. Indice su `(recipient_id, target_type, target_id) where status = 'accepted'`.
+- **Notifiche**: richieste di amicizia e di condivisione (con il titolo) e «… ha accettato» passano da `dispatch-reminders` con `dedupe_key` `friend:<id>` / `share:<id>`; eventi e attività condivisi avvisano chi riceve con la sua attenzione. Le modifiche non si notificano nella prima versione.
+- **42 Amici**: migrazione `connections` con RLS e quattro policy, funzioni, `lib/sharing/friends.ts` puro con test, Impostazioni › Amici, card in Oggi, notifica.
+- **43 Condivisione + eventi**: migrazione `shares`, `shared_with_me`, policy su `events` ed `event_exceptions` (chi riceve: sola lettura), Condividi nel dettaglio, iniziale nelle viste, avvisi per chi riceve, export solo delle proprie righe.
+- **44 Attività**: policy su `tasks` (chi riceve completa e rimette da fare; un trigger rifiuta le altre colonne), «Fatta da …» (`completed_by`). Niente ricorrenze condivise; nessun Condividi su attività nate da pasti, lavatrici, urgenti.
+- **45 Spesa e sottoliste**: `lists.parent_id`, `shopping_items.created_by`, policy su `lists` e `shopping_items` (`edit` o `view`), sezioni in Spesa, spostamento di un articolo tra Spesa e sottolista, catalogo appreso per chi spunta.
+- **Test**: per ogni tabella toccata uno script in `supabase/tests/` con due utenti finti in una transazione annullata (prima e dopo il Sì, dopo l'uscita, dopo la fine dell'amicizia); advisor di sicurezza dopo ogni migrazione.
 
 ## 14. Decisioni approvate
 
