@@ -12,7 +12,7 @@ async function fetchAll(table: string, key: string, onlyOpen: string | null, me:
   for (let from = 0; ; from += PAGE) {
     let query = getSupabase().from(table).select("*");
     if (onlyOpen) query = query.eq(onlyOpen, false);
-    // Si esportano solo le proprie righe: gli eventi condivisi da amici (D77) sono loro.
+    // Si esportano solo le proprie righe: eventi e attività condivisi da amici (D77) sono loro.
     if (SHARED_TABLES.has(table)) query = query.eq("owner_id", me);
     const { data, error } = await query.order(key).range(from, from + PAGE - 1);
     if (error) throw new Error(error.message);
@@ -22,7 +22,7 @@ async function fetchAll(table: string, key: string, onlyOpen: string | null, me:
 }
 
 /** Tabelle che contengono anche righe condivise da altri. */
-const SHARED_TABLES = new Set(["events", "event_exceptions"]);
+const SHARED_TABLES = new Set(["events", "event_exceptions", "tasks"]);
 
 /** Colonna che segna le righe riservate: a Log bloccato restano sul server. */
 const RESERVED_COLUMN: Record<string, string> = { log_entries: "is_sensitive", tasks: "is_private", events: "is_private" };

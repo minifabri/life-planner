@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   applyShares,
+  canShareTask,
   canUndoShare,
+  doneBy,
   incomingRequests,
   isForeign,
   planShareReminders,
@@ -133,6 +135,13 @@ describe("shareSummary", () => {
     expect(shareSummary(share({ all_day: true, start_at: null, start_date: "2026-12-05" }), "2026-11-30", TZ)).toBe("Teatro, sabato, tutto il giorno");
   });
 
+  it("attività: giorno e ora, solo giorno, scadenza", () => {
+    const task = { title: "Regalo per Cleo", start_at: null, all_day: null, start_date: null };
+    expect(shareSummary({ ...task, task_date: "2026-12-01", task_time: "18:00:00" }, "2026-11-30", TZ)).toBe("Regalo per Cleo, domani alle 18");
+    expect(shareSummary({ ...task, task_date: "2026-11-30", task_time: null }, "2026-11-30", TZ)).toBe("Regalo per Cleo, oggi");
+    expect(shareSummary({ ...task, due_date: "2026-12-04" }, "2026-11-30", TZ)).toBe("Regalo per Cleo, entro venerdì");
+  });
+
   it("senza data, solo il titolo", () => {
     expect(shareSummary(share({ start_at: null, all_day: null }), "2026-11-30", TZ)).toBe("Teatro");
   });
@@ -140,8 +149,9 @@ describe("shareSummary", () => {
 
 describe("messaggi", () => {
   it("dopo Condividi", () => {
-    expect(shareMessage("sent", { name: "Bea", email: "b@x.it" })).toBe("Richiesta inviata a Bea. Lo vedrà quando accetta.");
-    expect(shareMessage("already", { name: null, email: "b@x.it" })).toBe("b@x.it lo vede già.");
+    expect(shareMessage("sent", { name: "Bea", email: "b@x.it" })).toBe("Richiesta inviata a Bea. Vedrà l’evento quando accetta.");
+    expect(shareMessage("sent", { name: "Bea", email: "b@x.it" }, "task")).toBe("Richiesta inviata a Bea. Vedrà l’attività quando accetta.");
+    expect(shareMessage("already", { name: null, email: "b@x.it" })).toBe("b@x.it vede già l’evento.");
     expect(shareMessage("network", { name: "Bea", email: "b@x.it" })).toMatch(/connessione/);
   });
 
@@ -177,5 +187,33 @@ describe("planShareReminders", () => {
     const later = new Date("2026-11-30T12:00:00Z");
     expect(planShareReminders({ incoming: [{ ...base, id: "s1", at: "2026-11-30T08:00:00Z" }], accepted: [] }, from, to, TZ, (at) => at)).toEqual([]);
     expect(planShareReminders({ incoming: [{ ...base, id: "s1", at: "2026-11-30T09:05:00Z" }], accepted: [] }, from, to, TZ, () => later)).toEqual([]);
+  });
+});
+
+describe("doneBy", () => {
+  const ada = { shareId: "s1", personId: "ada", name: "Ada", email: "a@x.it" };
+  it("dice chi l'ha fatta, se non sono io", () => {
+    expect(doneBy({ status: "done", completed_by: "ada", shared_from: ada }, "bea")).toBe("Fatta da Ada");
+    expect(doneBy({ status: "done", completed_by: "ada", shared_with: [ada] }, "bea")).toBe("Fatta da Ada");
+    expect(doneBy({ status: "done", completed_by: "cleo", shared_from: ada }, "bea")).toBe("Fatta da un’altra persona");
+  });
+  it("niente se l'ho fatta io, se è da fare o se non si sa", () => {
+    expect(doneBy({ status: "done", completed_by: "bea" }, "bea")).toBeNull();
+    expect(doneBy({ status: "open", completed_by: "ada", shared_from: ada }, "bea")).toBeNull();
+    expect(doneBy({ status: "done", completed_by: null }, "bea")).toBeNull();
+  });
+});
+
+describe("canShareTask", () => {
+  const base = { source: "manual", recurrence_id: null, is_private: false, status: "open", deleted_at: null };
+  it("a mano o da un modello sì; pasti, ricorrenze, riservate, scartate no", () => {
+    expect(canShareTask(base)).toBe(true);
+    expect(canShareTask({ ...base, source: "template" })).toBe(true);
+    expect(canShareTask({ ...base, status: "done" })).toBe(true);
+    expect(canShareTask({ ...base, source: "meal" })).toBe(false);
+    expect(canShareTask({ ...base, source: "laundry" })).toBe(false);
+    expect(canShareTask({ ...base, recurrence_id: "r1" })).toBe(false);
+    expect(canShareTask({ ...base, is_private: true })).toBe(false);
+    expect(canShareTask({ ...base, status: "dismissed" })).toBe(false);
   });
 });

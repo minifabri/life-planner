@@ -313,13 +313,16 @@ export function WeekGrid({
                       <li key={b.key} className="absolute" style={style}>
                         <button
                           type="button"
-                          draggable
+                          draggable={!t.foreign}
                           onDragStart={() => onDragStart({ task: t })}
                           onDragEnd={onDragEnd}
                           onClick={() => onEdit({ kind: "task", task: t })}
                           className="flex size-full flex-col overflow-hidden rounded-[10px] border border-dashed border-line-2 bg-bg px-2 py-1 text-left text-[13px] leading-snug hover:bg-surface-2"
                         >
-                          <span className={`min-w-0 truncate ${done ? "text-text-3 line-through" : ""}`}>{t.title}</span>
+                          <span className="flex items-center gap-1.5">
+                            <span className={`min-w-0 flex-1 truncate ${done ? "text-text-3 line-through" : ""}`}>{t.title}</span>
+                            <SharedMark item={t} size={16} />
+                          </span>
                           <span className="truncate text-xs text-text-2">
                             {[trimTime(t.time!), t.duration_min ? formatDuration(t.duration_min) : null].filter(Boolean).join(" · ")}
                           </span>
@@ -360,7 +363,7 @@ export function TaskChip({
   return (
     <button
       type="button"
-      draggable
+      draggable={!task.foreign}
       onDragStart={() => onDragStart({ task })}
       onDragEnd={onDragEnd}
       onClick={() => onEdit({ kind: "task", task })}
@@ -372,6 +375,7 @@ export function TaskChip({
         <span aria-hidden className="size-[9px] shrink-0 rounded-full border-[1.3px] border-text-3" />
       )}
       <span className={`min-w-0 break-words ${done ? "text-text-3 line-through" : deadline ? "text-gold" : ""}`}>{task.title}</span>
+      <SharedMark item={task} size={16} />
       <AreaDot area={area} />
       {done || deadline ? null : <AttentionMark level={task.attention} />}
       {meta ? <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{meta}</span> : null}

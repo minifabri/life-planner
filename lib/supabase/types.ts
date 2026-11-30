@@ -50,6 +50,8 @@ export type Area = {
 
 export type Task = {
   id: string;
+  /** Chi l'ha creata. Manca solo sulle righe create offline e non ancora inviate (che sono mie). */
+  owner_id?: string;
   title: string;
   notes: string | null;
   date: string | null;
@@ -75,10 +77,12 @@ export type Task = {
   laundry_group: WashGroup | null;
   /** Riservata: il contenuto si vede solo a Log sbloccato e non resta sul dispositivo (lib/private/items.ts). */
   is_private: boolean;
+  /** Chi l'ha completata (D77): con le attività condivise può essere un'altra persona. */
+  completed_by?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
-};
+} & ShareInfo;
 
 export type DayMarkKind = "office" | "travel";
 

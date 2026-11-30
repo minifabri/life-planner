@@ -193,14 +193,31 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   // Condivisioni (D77). Accettate da me: gli eventi degli amici avvisano anche me, con la mia attenzione.
   const { data: received, error: receivedError } = await db
     .from("shares")
-    .select("target_id, owner_id, recipient_attention")
+    .select("target_type, target_id, owner_id, recipient_attention")
     .eq("recipient_id", owner)
-    .eq("target_type", "event")
+    .in("target_type", ["event", "task"])
     .eq("status", "accepted");
   if (receivedError) throw new Error(receivedError.message);
-  type Received = { target_id: string; owner_id: string; recipient_attention: string | null };
+  type Received = { target_type: string; target_id: string; owner_id: string; recipient_attention: string | null };
   const friendIds = await acceptedFriends(db, owner);
-  const active = ((received ?? []) as Received[]).filter((r) => friendIds.has(r.owner_id));
+  const activeAll = ((received ?? []) as Received[]).filter((r) => friendIds.has(r.owner_id));
+  const active = activeAll.filter((r) => r.target_type === "event");
+
+  // Attività ricevute (incremento 44): da fare insieme, con la mia attenzione e senza il promemoria scelto da chi l'ha creata.
+  const activeTasks = activeAll.filter((r) => r.target_type === "task");
+  let sharedTasks: Record<string, unknown>[] = [];
+  if (activeTasks.length) {
+    const { data, error } = await db
+      .from("tasks")
+      .select(TASK_COLUMNS)
+      .in("id", activeTasks.map((r) => r.target_id))
+      .eq("status", "open")
+      .eq("is_private", false)
+      .is("deleted_at", null);
+    if (error) throw new Error(error.message);
+    const attention = new Map(activeTasks.map((r) => [r.target_id, r.recipient_attention]));
+    sharedTasks = ((data ?? []) as Record<string, unknown>[]).map((t) => ({ ...t, remind: false, attention: attention.get(t.id as string) ?? t.attention }));
+  }
   let sharedEvents: Record<string, unknown>[] = [];
   if (active.length) {
     const { data, error } = await db
@@ -275,35 +292,50 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   // Richieste di condivisione ricevute e condivisioni mie accettate di recente, tra amici, di eventi che ci sono ancora.
   const { data: asked, error: askedError } = await db
     .from("shares")
-    .select("id, owner_id, target_id, created_at")
+    .select("id, owner_id, target_type, target_id, created_at")
     .eq("recipient_id", owner)
-    .eq("target_type", "event")
+    .in("target_type", ["event", "task"])
     .eq("status", "pending")
     .gte("created_at", since);
   if (askedError) throw new Error(askedError.message);
   const { data: agreed, error: agreedError } = await db
     .from("shares")
-    .select("id, recipient_id, target_id, responded_at")
+    .select("id, recipient_id, target_type, target_id, responded_at")
     .eq("owner_id", owner)
-    .eq("target_type", "event")
+    .in("target_type", ["event", "task"])
     .eq("status", "accepted")
     .gte("responded_at", since);
   if (agreedError) throw new Error(agreedError.message);
-  type Asked = { id: string; owner_id: string; target_id: string; created_at: string };
-  type Agreed = { id: string; recipient_id: string; target_id: string; responded_at: string };
+  type Asked = { id: string; owner_id: string; target_type: string; target_id: string; created_at: string };
+  type Agreed = { id: string; recipient_id: string; target_type: string; target_id: string; responded_at: string };
   const askedRows = ((asked ?? []) as Asked[]).filter((r) => friendIds.has(r.owner_id));
   const agreedRows = ((agreed ?? []) as Agreed[]).filter((r) => friendIds.has(r.recipient_id));
   const shares = { incoming: [] as unknown[], accepted: [] as unknown[] };
   if (askedRows.length || agreedRows.length) {
-    const { data: targets, error: targetsError } = await db
-      .from("events")
-      .select("id, title, start_at, all_day, start_date")
-      .in("id", [...askedRows, ...agreedRows].map((r) => r.target_id))
-      .eq("is_private", false)
-      .is("deleted_at", null);
-    if (targetsError) throw new Error(targetsError.message);
-    type Target = { id: string; title: string; start_at: string | null; all_day: boolean; start_date: string | null };
-    const byId = new Map(((targets ?? []) as Target[]).map((t) => [t.id, t]));
+    const ids = (type: string) => [...askedRows, ...agreedRows].filter((r) => r.target_type === type).map((r) => r.target_id);
+    const byId = new Map<string, Record<string, unknown>>();
+    if (ids("event").length) {
+      const { data, error } = await db
+        .from("events")
+        .select("id, title, start_at, all_day, start_date")
+        .in("id", ids("event"))
+        .eq("is_private", false)
+        .is("deleted_at", null);
+      if (error) throw new Error(error.message);
+      for (const t of (data ?? []) as Record<string, unknown>[]) byId.set(t.id as string, t);
+    }
+    if (ids("task").length) {
+      const { data, error } = await db
+        .from("tasks")
+        .select("id, title, date, time, due_date")
+        .in("id", ids("task"))
+        .eq("is_private", false)
+        .is("deleted_at", null);
+      if (error) throw new Error(error.message);
+      for (const t of (data ?? []) as { id: string; title: string; date: string | null; time: string | null; due_date: string | null }[]) {
+        byId.set(t.id, { id: t.id, title: t.title, start_at: null, all_day: null, start_date: null, task_date: t.date, task_time: t.time, due_date: t.due_date });
+      }
+    }
     const people = await peopleOf(db, owner, [...askedRows.map((r) => r.owner_id), ...agreedRows.map((r) => r.recipient_id)]);
     for (const r of askedRows) {
       const t = byId.get(r.target_id);
@@ -319,7 +351,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
 
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: tasks ?? [], events, exceptions, medicines: medicines ?? [], doses, friends, shares },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, medicines: medicines ?? [], doses, friends, shares },
     from,
     to,
   );

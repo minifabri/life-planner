@@ -1,10 +1,13 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { useAuth } from "@/components/auth/auth-provider";
+import { SharedMark } from "@/components/sharing/shared-mark";
 import { Icon } from "@/components/ui/icon";
 import { AttentionMark } from "@/components/ui/marks";
 import { formatDuration, trimTime } from "@/lib/dates/local";
 import type { Area, Task } from "@/lib/supabase/types";
+import { doneBy } from "@/lib/sharing/shares";
 import { readTheme } from "@/lib/theme";
 
 /** Colore dell'area nel tema attivo. */
@@ -53,11 +56,13 @@ export function TaskRow({
   actions?: ReactNode;
 }) {
   const done = task.status === "done";
+  const me = useAuth().session?.user.id ?? null;
   const details = [
     showTime && task.time ? trimTime(task.time) : null,
     task.duration_min ? formatDuration(task.duration_min) : null,
     area?.name,
     meta,
+    doneBy(task, me),
   ].filter(Boolean);
 
   return (
@@ -82,6 +87,7 @@ export function TaskRow({
         <span className={`min-w-0 break-words text-[15px] leading-snug ${done ? "text-text-3 line-through" : "text-text"}`}>{task.title}</span>
         {details.length ? <span className="text-xs text-text-3">{details.join(" · ")}</span> : null}
       </button>
+      <SharedMark item={task} />
       {task.is_private ? (
         <span className="shrink-0 text-text-3">
           <Icon name="lock" size={13} />

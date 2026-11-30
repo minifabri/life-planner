@@ -48,7 +48,13 @@ export async function fetchAreas(): Promise<Area[]> {
  * (per rimaste indietro e nel periodo), quelle dei giorni richiesti in qualsiasi stato e quelle completate dal primo giorno in poi.
  */
 export async function fetchTasks(day: LocalDate, tz: string, to: LocalDate = day): Promise<Task[]> {
-  return withPendingTasks(check(await tasksFilter(getSupabase().from("tasks").select("*"), day, tz, to).eq("is_private", false)));
+  const [rows, shares, me] = await Promise.all([
+    tasksFilter(getSupabase().from("tasks").select("*"), day, tz, to).eq("is_private", false),
+    currentShares(),
+    currentUserId(),
+  ]);
+  // Le attività condivise da amici arrivano con la RLS (D77), con l'area e l'attenzione di chi le riceve.
+  return withPendingTasks(applyShares(check(rows) as Task[], shares, "task", me));
 }
 
 /** Filtro comune alle attività pubbliche e riservate di una vista. */

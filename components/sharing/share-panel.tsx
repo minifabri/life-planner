@@ -32,9 +32,9 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
     setSending(friend.other_id);
     try {
       const result = await shareItem(type, id, friend.other_id);
-      toast({ message: shareMessage(result, friend), tone: result === "sent" || result === "already" ? undefined : "warn" });
+      toast({ message: shareMessage(result, friend, type), tone: result === "sent" || result === "already" ? undefined : "warn" });
     } catch {
-      toast({ message: shareMessage("network", friend), tone: "warn" });
+      toast({ message: shareMessage("network", friend, type), tone: "warn" });
     } finally {
       setSending(null);
     }
@@ -51,7 +51,7 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
               <FriendAvatar person={s} size={24} />
               <span className="min-w-0 flex-1 text-sm">
                 <span className="break-words">{displayName(s)}</span>
-                <span className="block text-xs text-text-3">{s.status === "accepted" ? "Lo vede nella sua agenda" : "In attesa di risposta"}</span>
+                <span className="block text-xs text-text-3">{s.status === "accepted" ? "Ce l’ha nella sua agenda" : "In attesa di risposta"}</span>
               </span>
               <Button variant="quiet" disabled={busy === s.id} onClick={() => void act(s, "revoke")}>
                 Smetti
@@ -74,10 +74,14 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
           .
         </p>
       ) : available.length === 0 ? (
-        <p className="text-sm text-text-2">L’hai già condiviso con tutti i tuoi amici.</p>
+        <p className="text-sm text-text-2">Già condiviso con tutti i tuoi amici.</p>
       ) : (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs text-text-2">Con chi? Vedrà l’evento dopo aver accettato, senza poterlo modificare.</p>
+          <p className="text-xs text-text-2">
+            {type === "task"
+              ? "Con chi? Dopo aver accettato potrà completarla per tutti, non modificarla."
+              : "Con chi? Vedrà l’evento dopo aver accettato, senza poterlo modificare."}
+          </p>
           <ul className="flex flex-wrap gap-2">
             {available.map((f) => (
               <li key={f.id}>
