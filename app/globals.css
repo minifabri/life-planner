@@ -150,14 +150,15 @@ body {
   border-color: color-mix(in oklab, var(--dept) 26%, var(--line));
 }
 
-/* Calendario: evento con la sfumatura e la striscia della sua area (--area lo imposta l'elemento) */
+/* Calendario: evento con la sfumatura e la striscia della sua area (--area lo imposta l'elemento).
+   Sfumatura e striscia sono più marcate del primo disegno (D64): sul fondo scuro i blocchi si distinguevano poco. */
 .area-tint {
-  background: color-mix(in oklab, var(--area) 13%, var(--surface));
-  border-color: color-mix(in oklab, var(--area) 26%, var(--line));
-  border-left: 3px solid var(--area);
+  background: color-mix(in oklab, var(--area) 24%, var(--surface));
+  border-color: color-mix(in oklab, var(--area) 42%, var(--line));
+  border-left: 4px solid var(--area);
 }
 .area-tint:hover {
-  background: color-mix(in oklab, var(--area) 20%, var(--surface2));
+  background: color-mix(in oklab, var(--area) 32%, var(--surface2));
 }
 
 /* Allenamento: fatto è pieno, in programma è solo il bordo tratteggiato */

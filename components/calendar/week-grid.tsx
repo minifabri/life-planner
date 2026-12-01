@@ -104,7 +104,7 @@ export function WeekGrid({
       <div aria-hidden className="w-11 shrink-0">
         {/* Spazio dell'intestazione e delle attività: l'altezza la decide la colonna più alta. */}
       </div>
-      <div className="grid min-w-0 flex-1 grid-cols-7 gap-px rounded-[14px] border border-line bg-line">
+      <div className="grid min-w-0 flex-1 grid-cols-7 gap-px rounded-[14px] border border-line-2 bg-line-2">
         {views.map((view, index) => {
           const isToday = view.day === today;
           const signs = daySigns(view.day, marks, [], today);
@@ -182,7 +182,7 @@ export function WeekGrid({
                       onDragEnd={onDragEnd}
                       onClick={() => onEdit({ kind: "event", occurrence: o })}
                       style={areaTintStyle(areaById.get(o.event.area_id ?? ""))}
-                      className={`${chipClass} border-line bg-surface ${o.event.area_id && areaById.has(o.event.area_id) ? "area-tint rounded-l-none" : ""}`}
+                      className={`${chipClass} border-line-2 bg-surface-2 ${o.event.area_id && areaById.has(o.event.area_id) ? "area-tint rounded-l-none" : ""}`}
                     >
                       <span className="text-text-3">
                         <KindIcon kind={o.event.kind} title={o.event.title} size={12} />
@@ -256,7 +256,7 @@ export function WeekGrid({
                 style={{ height: hours.length * HOUR_PX }}
               >
                 {hours.map((h, i) => (
-                  <div key={h} aria-hidden className="absolute inset-x-0 border-t border-line" style={{ top: i * HOUR_PX }}>
+                  <div key={h} aria-hidden className="absolute inset-x-0 border-t border-line-2" style={{ top: i * HOUR_PX }}>
                     {index === 0 ? (
                       <span className="absolute -left-11 -top-2 w-9 text-right font-mono text-[10.5px] text-text-3">{String(h).padStart(2, "0")}</span>
                     ) : null}
@@ -288,7 +288,7 @@ export function WeekGrid({
                             onDragEnd={onDragEnd}
                             onClick={() => onEdit({ kind: "event", occurrence: o })}
                             style={areaTintStyle(area)}
-                            className={`flex size-full flex-col overflow-hidden rounded-[10px] border border-line bg-surface px-2 py-1 text-left text-[13px] leading-snug hover:bg-surface-2 ${area ? "area-tint rounded-l-none" : ""}`}
+                            className={`flex size-full flex-col overflow-hidden rounded-[10px] border border-line-2 bg-surface-2 px-2 py-1 text-left text-sm leading-snug hover:bg-line ${area ? "area-tint rounded-l-none" : ""}`}
                           >
                             <span className="flex items-center gap-1.5">
                               <span className="text-text-3">
@@ -299,7 +299,7 @@ export function WeekGrid({
                               <SharedMark item={o.event} size={16} />
                               <AttentionMark level={o.event.attention} />
                             </span>
-                            <span className="truncate text-xs text-text-2">
+                            <span className="truncate text-[12.5px] text-text-2">
                               {[o.endTime ? `${time}–${o.endTime}` : time, area?.name].filter(Boolean).join(" · ")}
                             </span>
                           </button>
