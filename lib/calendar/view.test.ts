@@ -214,6 +214,21 @@ describe("griglia oraria", () => {
     ]);
   });
 
+  it("i blocchi sovrapposti ma con inizi distanti si sovrappongono a cascata, così il titolo di ognuno resta leggibile", () => {
+    const placed = layoutBlocks([block("lezione", 900, 1020), block("dentista", 960, 990)], 0);
+    expect(placed.map((b) => [b.key, b.lane, b.lanes, b.cascade])).toEqual([
+      ["lezione", 0, 2, true],
+      ["dentista", 1, 2, true],
+    ]);
+  });
+
+  it("con inizi vicini, o troppe corsie, i blocchi restano affiancati", () => {
+    const vicini = layoutBlocks([block("a", 900, 960), block("b", 910, 960)], 0);
+    expect(vicini.map((b) => b.cascade)).toEqual([false, false]);
+    const molti = layoutBlocks([0, 1, 2, 3, 4].map((i) => block(`b${i}`, 600 + i * 40, 900)), 0);
+    expect(molti.every((b) => !b.cascade)).toBe(true);
+  });
+
   it("un blocco senza durata occupa comunque lo spazio minimo", () => {
     const placed = layoutBlocks([block("a", 540, 540), block("b", 560, 620)], 45);
     expect(placed.map((b) => [b.key, b.endMin, b.lane, b.lanes])).toEqual([

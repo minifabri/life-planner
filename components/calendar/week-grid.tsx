@@ -21,6 +21,8 @@ import { shownStatus } from "@/lib/workouts/summary";
 /** Altezza di un'ora e durata minima disegnata: un blocco non scende mai sotto i 44 px toccabili. */
 const HOUR_PX = 56;
 const MIN_BLOCK_MIN = Math.ceil((46 / HOUR_PX) * 60);
+/** Scarto orizzontale tra blocchi sovrapposti a cascata. */
+const CASCADE_PX = 18;
 
 export type Dragged = { task: Task } | { workout: Workout } | { occurrence: Occurrence; fromDay: LocalDate };
 
@@ -269,18 +271,26 @@ export function WeekGrid({
                 ) : null}
                 <ul>
                   {placed.map((b) => {
+                    // A cascata ogni blocco copre l'inizio del precedente (titolo e orario restano leggibili); altrimenti affiancati.
                     const style = {
                       top: top(b.startMin),
                       height: (visibleMin(b) / 60) * HOUR_PX - 2,
-                      left: `calc(${(b.lane / b.lanes) * 100}% + 2px)`,
-                      width: `calc(${100 / b.lanes}% - 4px)`,
+                      ...(b.cascade
+                        ? { left: b.lane * CASCADE_PX + 2, width: `calc(100% - ${b.lane * CASCADE_PX + 4}px)`, zIndex: b.lane + 1, boxShadow: b.lane ? "-2px 2px 6px rgb(0 0 0 / 0.28)" : undefined }
+                        : { left: `calc(${(b.lane / b.lanes) * 100}% + 2px)`, width: `calc(${100 / b.lanes}% - 4px)` }),
                     };
+                    // Affiancati e stretti: titolo a capo, segni nascosti; al passaggio del mouse o con la tastiera il blocco si allarga sopra i vicini.
+                    const narrow = b.lanes > 1 && !b.cascade;
+                    const liClass = narrow
+                      ? "group/ev absolute hover:z-30 hover:!left-0.5 hover:!w-[calc(100%-4px)] hover:shadow-lg focus-within:z-30 focus-within:!left-0.5 focus-within:!w-[calc(100%-4px)] focus-within:shadow-lg"
+                      : "absolute";
+                    const hideNarrow = narrow ? "hidden group-hover/ev:inline-flex group-focus-within/ev:inline-flex" : "";
                     const time = `${String(Math.floor(b.startMin / 60)).padStart(2, "0")}:${String(b.startMin % 60).padStart(2, "0")}`;
                     if (b.occurrence) {
                       const o = b.occurrence;
                       const area = areaById.get(o.event.area_id ?? "");
                       return (
-                        <li key={b.key} className="absolute" style={style}>
+                        <li key={b.key} className={liClass} style={style}>
                           <button
                             type="button"
                             draggable={canMoveEvent(o.event)}
@@ -288,16 +298,18 @@ export function WeekGrid({
                             onDragEnd={onDragEnd}
                             onClick={() => onEdit({ kind: "event", occurrence: o })}
                             style={areaTintStyle(area)}
-                            className={`flex size-full flex-col overflow-hidden rounded-[10px] border border-line-2 bg-surface-2 px-2 py-1 text-left text-sm leading-snug hover:bg-line ${area ? "area-tint rounded-l-none" : ""}`}
+                            className={`flex size-full flex-col overflow-hidden rounded-[10px] border border-line-2 bg-surface-2 ${narrow ? "px-1.5" : "px-2"} py-1 text-left text-sm leading-snug hover:bg-line ${area ? "area-tint rounded-l-none" : ""}`}
                           >
                             <span className="flex items-center gap-1.5">
-                              <span className="text-text-3">
+                              <span className={`text-text-3 ${hideNarrow}`}>
                                 <KindIcon kind={o.event.kind} title={o.event.title} size={12} />
                               </span>
                               {o.event.kind !== "event" ? <span className="sr-only">{KIND_LABEL[o.event.kind]}: </span> : null}
-                              <span className="min-w-0 flex-1 truncate font-medium">{displayTitle(o.event)}</span>
-                              <SharedMark item={o.event} size={16} />
-                              <AttentionMark level={o.event.attention} />
+                              <span className={`min-w-0 flex-1 font-medium ${narrow ? "line-clamp-2 break-words group-hover/ev:line-clamp-none group-focus-within/ev:line-clamp-none" : "truncate"}`}>{displayTitle(o.event)}</span>
+                              <span className={`flex items-center gap-1.5 ${hideNarrow}`}>
+                                <SharedMark item={o.event} size={16} />
+                                <AttentionMark level={o.event.attention} />
+                              </span>
                             </span>
                             <span className="truncate text-[12.5px] text-text-2">
                               {[o.endTime ? `${time}–${o.endTime}` : time, area?.name].filter(Boolean).join(" · ")}
@@ -310,7 +322,7 @@ export function WeekGrid({
                       const w = b.workout;
                       const look = workoutLook(w, today);
                       return (
-                        <li key={b.key} className="absolute" style={style}>
+                        <li key={b.key} className={liClass} style={style}>
                           <button
                             type="button"
                             draggable
@@ -334,7 +346,7 @@ export function WeekGrid({
                     const t = b.task!;
                     const done = t.status === "done";
                     return (
-                      <li key={b.key} className="absolute" style={style}>
+                      <li key={b.key} className={liClass} style={style}>
                         <button
                           type="button"
                           draggable={!t.foreign}

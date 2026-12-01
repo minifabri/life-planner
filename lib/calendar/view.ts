@@ -215,7 +215,15 @@ export function moveEventPatch(
 }
 
 export type TimedBlock = { key: string; startMin: number; endMin: number };
-export type PlacedBlock<T extends TimedBlock> = T & { lane: number; lanes: number };
+/**
+ * `cascade`: in un gruppo di blocchi sovrapposti, ognuno è a tutta larghezza (meno un gradino) e copre l'inizio del precedente
+ * in modo che titolo e orario di tutti restino leggibili. Solo se ogni blocco comincia almeno `CASCADE_HEAD_MIN` minuti dopo
+ * quelli che copre e le corsie sono al massimo `CASCADE_MAX_LANES`; altrimenti i blocchi si affiancano.
+ */
+export type PlacedBlock<T extends TimedBlock> = T & { lane: number; lanes: number; cascade: boolean };
+
+export const CASCADE_HEAD_MIN = 30;
+export const CASCADE_MAX_LANES = 4;
 
 function minutes(time: string): number {
   const [h, m] = time.split(":").map(Number);
@@ -239,7 +247,14 @@ export function layoutBlocks<T extends TimedBlock>(blocks: T[], minMinutes: numb
   let groupEnd = -1;
   const close = () => {
     const lanes = group.reduce((max, b) => Math.max(max, b.lane + 1), 0);
-    for (const b of group) b.lanes = lanes;
+    const cascade =
+      lanes > 1 &&
+      lanes <= CASCADE_MAX_LANES &&
+      group.every((b) => group.every((e) => e.lane >= b.lane || e.endMin <= b.startMin || b.startMin - e.startMin >= CASCADE_HEAD_MIN));
+    for (const b of group) {
+      b.lanes = lanes;
+      b.cascade = cascade;
+    }
     out.push(...group);
     group = [];
   };
@@ -248,7 +263,7 @@ export function layoutBlocks<T extends TimedBlock>(blocks: T[], minMinutes: numb
     const taken = new Set(group.filter((b) => b.endMin > block.startMin).map((b) => b.lane));
     let lane = 0;
     while (taken.has(lane)) lane++;
-    group.push({ ...block, lane, lanes: 1 });
+    group.push({ ...block, lane, lanes: 1, cascade: false });
     groupEnd = Math.max(groupEnd, block.endMin);
   }
   if (group.length) close();
