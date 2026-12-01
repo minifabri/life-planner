@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { getSupabase } from "@/lib/supabase/client";
 import { sync } from "@/lib/sync/engine";
+import { DEFAULT_WEEK_END_HOUR, DEFAULT_WEEK_START_HOUR } from "@/lib/calendar/view";
 import { forgetCachedData, forgetEverything } from "@/lib/sync/persister";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Field, inputClass } from "@/components/ui/form";
@@ -64,6 +65,7 @@ export default function SettingsPage() {
       <NotificationsSection />
       <LockSection />
       <CalendarsSection />
+      <WeekHoursSection />
       <ImayogaSection />
       <WorkoutsSection />
       <HealthSection />
@@ -565,6 +567,58 @@ function LockSection() {
         )}
       </div>
       <Status text={status?.text ?? null} tone={status?.tone} />
+    </Section>
+  );
+}
+
+/* ---------------- Ore della Settimana ---------------- */
+function WeekHoursSection() {
+  const profile = useProfile();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<{ start?: number; end?: number }>({});
+  const [status, setStatus] = useState<{ text: string; tone: "ok" | "warn" } | null>(null);
+  const start = draft.start ?? profile?.week_start_hour ?? DEFAULT_WEEK_START_HOUR;
+  const end = draft.end ?? profile?.week_end_hour ?? DEFAULT_WEEK_END_HOUR;
+  const hour = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus(null);
+    const { error } = await getSupabase().from("profiles").update({ week_start_hour: start, week_end_hour: end }).eq("owner_id", profile!.owner_id);
+    if (error) return setStatus({ text: "Non salvato: serve la connessione.", tone: "warn" });
+    await qc.invalidateQueries({ queryKey: ["profile"] });
+    setDraft({});
+    setStatus({ text: "Salvato.", tone: "ok" });
+  }
+
+  return (
+    <Section title="Ore della Settimana" note="La Settimana su desktop mostra queste ore. Quello che cade fuori sta in una riga compatta sopra o sotto la griglia, che si apre con un tocco.">
+      <form onSubmit={save} className="flex flex-col gap-3">
+        <div className="flex flex-wrap gap-3">
+          <Field label="Dalle" htmlFor="week-start">
+            <select id="week-start" value={start} onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })} className={inputClass}>
+              {Array.from({ length: 13 }, (_, h) => (
+                <option key={h} value={h}>
+                  {hour(h)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Alle" htmlFor="week-end">
+            <select id="week-end" value={end} onChange={(e) => setDraft({ ...draft, end: Number(e.target.value) })} className={inputClass}>
+              {Array.from({ length: 12 }, (_, i) => 13 + i).map((h) => (
+                <option key={h} value={h}>
+                  {hour(h)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <button type="submit" disabled={!profile} className="min-h-11 self-start rounded-xl border border-line-2 px-4 text-sm text-text transition-colors hover:bg-surface-2 disabled:opacity-40">
+          Salva
+        </button>
+        <Status text={status?.text ?? null} tone={status?.tone} />
+      </form>
     </Section>
   );
 }

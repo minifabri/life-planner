@@ -18,11 +18,12 @@ import { daySigns, signsText } from "@/lib/days/marks";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
 import { WorkoutIcon } from "@/components/workouts/workout-row";
 import { WorkoutSheet } from "@/components/workouts/workout-sheet";
-import { useTimezone, useToday } from "@/lib/data/hooks";
+import { useProfile, useTimezone, useToday } from "@/lib/data/hooks";
 import { updateTask } from "@/lib/data/api";
 
 export default function WeekPage() {
   const tz = useTimezone();
+  const profile = useProfile();
   const { today } = useToday(tz);
   // Finché non si sceglie una settimana si segue quella corrente.
   const [anchor, setAnchor] = useState<LocalDate | null>(null);
@@ -195,6 +196,8 @@ export default function WeekPage() {
             today={today}
             marks={cal.marks}
             nowTime={localTimeString(cal.now, tz)}
+            windowStart={profile?.week_start_hour}
+            windowEnd={profile?.week_end_hour}
             areaById={areaById}
             dragged={dragged}
             onDragStart={setDragged}

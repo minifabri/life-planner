@@ -12,6 +12,7 @@ import {
   layoutBlocks,
   monthGrid,
   moveEventPatch,
+  outsideHours,
   periodTasks,
   slotAt,
   timedBlocks,
@@ -221,9 +222,18 @@ describe("griglia oraria", () => {
     ]);
   });
 
-  it("le ore mostrate si allargano a ciò che c'è", () => {
-    expect(hourRange([])).toEqual({ startHour: 8, endHour: 20 });
-    expect(hourRange([block("presto", 390, 450), block("tardi", 1260, 1350)])).toEqual({ startHour: 6, endHour: 23 });
+  it("la griglia ha una finestra fissa e non si allarga agli elementi notturni", () => {
+    expect(hourRange()).toEqual({ startHour: 7, endHour: 22 });
+    expect(hourRange(6, 23)).toEqual({ startHour: 6, endHour: 23 });
+    expect(hourRange(30, 3)).toEqual({ startHour: 12, endHour: 13 });
+  });
+
+  it("gli elementi fuori finestra vanno nelle fasce, quelli che sconfinano restano dentro", () => {
+    const blocks = [block("notte", 0, 60), block("sconfina", 360, 480), block("giorno", 600, 660), block("tardi", 1320, 1380), block("finisce alle 7", 400, 420)];
+    const { before, inside, after } = outsideHours(blocks, 7, 22);
+    expect(before.map((b) => b.key)).toEqual(["notte", "finisce alle 7"]);
+    expect(inside.map((b) => b.key)).toEqual(["sconfina", "giorno"]);
+    expect(after.map((b) => b.key)).toEqual(["tardi"]);
   });
 
   it("i blocchi di un giorno sono eventi con orario e attività con orario", () => {

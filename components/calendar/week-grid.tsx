@@ -9,7 +9,7 @@ import { AttentionMark, Diamond } from "@/components/ui/marks";
 import { WorkoutIcon } from "@/components/workouts/workout-row";
 import type { EditorDraft, EditorTarget } from "@/components/today/item-editor";
 import { SharedMark } from "@/components/sharing/shared-mark";
-import { canMoveEvent, hourRange, layoutBlocks, slotAt, timeToMinutes, timedBlocks, type DayView } from "@/lib/calendar/view";
+import { canMoveEvent, hourRange, layoutBlocks, outsideHours, slotAt, timeToMinutes, timedBlocks, type DayView } from "@/lib/calendar/view";
 import { formatDuration, shortDate, trimTime, weekdayName, type LocalDate } from "@/lib/dates/local";
 import { daySigns, signsText } from "@/lib/days/marks";
 import type { Occurrence } from "@/lib/events/day";
@@ -55,6 +55,8 @@ export function WeekGrid({
   today,
   marks,
   nowTime,
+  windowStart,
+  windowEnd,
   areaById,
   dragged,
   onDragStart,
@@ -70,6 +72,9 @@ export function WeekGrid({
   /** Segni dei giorni (ufficio, viaggio): piccole icone accanto alla data. */
   marks: DayMark[];
   nowTime: string;
+  /** Finestra oraria scelta in Impostazioni (7 e 22 di default). */
+  windowStart?: number | null;
+  windowEnd?: number | null;
   areaById: Map<string, Area>;
   dragged: Dragged | null;
   onDragStart: (item: Dragged) => void;
@@ -82,10 +87,15 @@ export function WeekGrid({
   onCreate: (day: LocalDate, draft?: EditorDraft) => void;
 }) {
   const [over, setOver] = useState<LocalDate | null>(null);
-  const blocksByDay = views.map((v) => timedBlocks(v));
-  const { startHour, endHour } = hourRange(blocksByDay.flat());
+  const { startHour, endHour } = hourRange(windowStart, windowEnd);
+  const split = views.map((v) => outsideHours(timedBlocks(v), startHour, endHour));
+  const [showBefore, setShowBefore] = useState(false);
+  const [showAfter, setShowAfter] = useState(false);
+  const anyBefore = split.some((x) => x.before.length > 0);
+  const anyAfter = split.some((x) => x.after.length > 0);
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
-  const top = (min: number) => ((min - startHour * 60) / 60) * HOUR_PX;
+  const top = (min: number) => ((Math.max(min, startHour * 60) - startHour * 60) / 60) * HOUR_PX;
+  const visibleMin = (b: { startMin: number; endMin: number }) => Math.min(b.endMin, endHour * 60) - Math.max(b.startMin, startHour * 60);
   // L'etichetta "Senza orario" compare a sinistra solo se in settimana c'è qualcosa senza orario.
   const anyUntimed = views.some((v) => v.occurrences.some((o) => o.allDay) || v.untimed.length > 0 || v.workouts.some((w) => !w.time));
 
@@ -99,7 +109,8 @@ export function WeekGrid({
           const isToday = view.day === today;
           const signs = daySigns(view.day, marks, [], today);
           const allDay = view.occurrences.filter((o) => o.allDay);
-          const placed = layoutBlocks(blocksByDay[index], MIN_BLOCK_MIN);
+          const placed = layoutBlocks(split[index].inside, MIN_BLOCK_MIN);
+          const { before, after } = split[index];
           return (
             <section
               key={view.day}
@@ -219,6 +230,19 @@ export function WeekGrid({
                   })}
               </ul>
 
+              {anyBefore ? (
+                <OutsideStrip
+                  label={`prima delle ${String(startHour).padStart(2, "0")}`}
+                  arrow="up"
+                  blocks={before}
+                  open={showBefore}
+                  onToggle={() => setShowBefore(!showBefore)}
+                  areaById={areaById}
+                  onEdit={onEdit}
+                  onEditWorkout={onEditWorkout}
+                />
+              ) : null}
+
               {/* I giorni già passati restano leggibili, appena in secondo piano. */}
               <div
                 onDoubleClick={(e) => {
@@ -247,7 +271,7 @@ export function WeekGrid({
                   {placed.map((b) => {
                     const style = {
                       top: top(b.startMin),
-                      height: ((b.endMin - b.startMin) / 60) * HOUR_PX - 2,
+                      height: (visibleMin(b) / 60) * HOUR_PX - 2,
                       left: `calc(${(b.lane / b.lanes) * 100}% + 2px)`,
                       width: `calc(${100 / b.lanes}% - 4px)`,
                     };
@@ -332,10 +356,88 @@ export function WeekGrid({
                   })}
                 </ul>
               </div>
+              {anyAfter ? (
+                <OutsideStrip
+                  label={`dopo le ${String(endHour % 24).padStart(2, "0")}`}
+                  arrow="down"
+                  blocks={after}
+                  open={showAfter}
+                  onToggle={() => setShowAfter(!showAfter)}
+                  areaById={areaById}
+                  onEdit={onEdit}
+                  onEditWorkout={onEditWorkout}
+                />
+              ) : null}
             </section>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+type OutsideBlock = ReturnType<typeof timedBlocks>[number];
+
+/** Gli elementi fuori dalla finestra oraria: una riga compatta ("2 prima delle 07") che si apre con un tocco, uguale per tutte le colonne. */
+function OutsideStrip({
+  label,
+  arrow,
+  blocks,
+  open,
+  onToggle,
+  areaById,
+  onEdit,
+  onEditWorkout,
+}: {
+  label: string;
+  arrow: "up" | "down";
+  blocks: OutsideBlock[];
+  open: boolean;
+  onToggle: () => void;
+  areaById: Map<string, Area>;
+  onEdit: (target: EditorTarget) => void;
+  onEditWorkout: (workout: Workout) => void;
+}) {
+  if (blocks.length === 0) return <div aria-hidden className="min-h-11 border-line-2 first:border-t" />;
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return (
+    <div className={`flex flex-col gap-1 px-1 py-1 ${arrow === "up" ? "border-b border-line-2" : "border-t border-line-2"}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex min-h-11 w-full items-center gap-1.5 rounded-[10px] px-2 text-left text-xs text-text-2 hover:bg-surface-2 hover:text-text"
+      >
+        <span aria-hidden className="text-text-3">{open !== (arrow === "up") ? "▴" : "▾"}</span>
+        <span>
+          {blocks.length} {label}
+        </span>
+      </button>
+      {open ? (
+        <ul className="flex flex-col gap-1">
+          {blocks.map((b) => {
+            const o = b.occurrence;
+            const w = b.workout;
+            const t = b.task;
+            const area = o ? areaById.get(o.event.area_id ?? "") : undefined;
+            const title = o ? displayTitle(o.event) : w ? w.activity : t!.title;
+            const onClick = () => (o ? onEdit({ kind: "event", occurrence: o }) : w ? onEditWorkout(w) : onEdit({ kind: "task", task: t! }));
+            return (
+              <li key={b.key}>
+                <button
+                  type="button"
+                  onClick={onClick}
+                  style={areaTintStyle(area)}
+                  className={`${chipClass} flex-col items-start gap-0 border-line bg-surface ${area ? "area-tint rounded-l-none" : ""}`}
+                >
+                  <span className="w-full truncate font-medium">{title}</span>
+                  <span className="text-xs text-text-2">{hhmm(b.startMin)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </div>
   );
 }

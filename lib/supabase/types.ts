@@ -18,6 +18,9 @@ export type Profile = {
   weather_lon: number | null;
   /** Tour guidati già visti o saltati (lib/tour/tour.ts). */
   tours_seen: string[];
+  /** Finestra oraria della Settimana su desktop: prima e ultima ora mostrate (7 e 22 di default). */
+  week_start_hour: number;
+  week_end_hour: number;
 } & NotificationPrefs;
 
 /** Preferenze delle notifiche (technical-design.md, 7.2). Gli orari sono "HH:mm:ss". */

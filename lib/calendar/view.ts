@@ -255,15 +255,35 @@ export function layoutBlocks<T extends TimedBlock>(blocks: T[], minMinutes: numb
   return out;
 }
 
-/** Le ore da mostrare nella griglia: dalle 8 alle 20, allargate a ciò che c'è in settimana. */
-export function hourRange(blocks: TimedBlock[]): { startHour: number; endHour: number } {
-  let startHour = 8;
-  let endHour = 20;
-  for (const b of blocks) {
-    startHour = Math.min(startHour, Math.floor(b.startMin / 60));
-    endHour = Math.max(endHour, Math.min(24, Math.ceil(b.endMin / 60)));
-  }
+export const DEFAULT_WEEK_START_HOUR = 7;
+export const DEFAULT_WEEK_END_HOUR = 22;
+
+/**
+ * Le ore da mostrare nella griglia: la finestra scelta (dalle 7 alle 22 di default).
+ * Non si allarga più a ciò che c'è: gli elementi fuori finestra vanno in una fascia a parte (`outsideHours`).
+ */
+export function hourRange(start?: number | null, end?: number | null): { startHour: number; endHour: number } {
+  const startHour = Math.min(12, Math.max(0, Math.round(start ?? DEFAULT_WEEK_START_HOUR)));
+  const endHour = Math.min(24, Math.max(startHour + 1, Math.round(end ?? DEFAULT_WEEK_END_HOUR)));
   return { startHour, endHour };
+}
+
+/**
+ * Divide i blocchi di un giorno: quelli che finiscono prima della finestra o iniziano dopo restano fuori dalla griglia,
+ * gli altri (anche se sconfinano) ci stanno e vengono ritagliati dal disegno.
+ */
+export function outsideHours<T extends TimedBlock>(blocks: T[], startHour: number, endHour: number): { before: T[]; inside: T[]; after: T[] } {
+  const before: T[] = [];
+  const inside: T[] = [];
+  const after: T[] = [];
+  for (const b of blocks) {
+    // Un blocco senza durata che inizia esattamente alla fine della finestra è fuori; uno che inizia prima dell'inizio e finisce dopo è dentro.
+    if (Math.max(b.endMin, b.startMin + 1) <= startHour * 60) before.push(b);
+    else if (b.startMin >= endHour * 60) after.push(b);
+    else inside.push(b);
+  }
+  const byStart = (a: TimedBlock, b: TimedBlock) => a.startMin - b.startMin;
+  return { before: before.sort(byStart), inside, after: after.sort(byStart) };
 }
 
 /** I blocchi con orario di un giorno: eventi (non di tutto il giorno), attività e allenamenti con orario. */
