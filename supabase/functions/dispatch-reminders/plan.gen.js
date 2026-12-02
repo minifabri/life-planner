@@ -163,6 +163,57 @@ function eventsForDay(events, exceptions, day, tz = DEFAULT_TZ) {
   );
 }
 
+// lib/events/overrides.ts
+function canOverride(event) {
+  return (event.source === "gcal" || event.source === "icloud") && !event.foreign;
+}
+function canOverrideTime(event) {
+  return !event.rrule && !event.all_day && !!event.start_at;
+}
+function sourceEtag(event) {
+  return event.gcal_etag ?? event.icloud_etag ?? null;
+}
+function fieldsOf(event) {
+  return {
+    title: event.title,
+    notes: event.notes,
+    location: event.location,
+    start_at: event.start_at,
+    end_at: event.end_at,
+    area_id: event.area_id,
+    attention: event.attention
+  };
+}
+function applyOverrides(events, overrides) {
+  if (overrides.length === 0) return events;
+  const byEvent = new Map(overrides.map((o) => [o.event_id, o]));
+  return events.map((event) => {
+    const o = byEvent.get(event.id);
+    if (!o || !canOverride(event) || o.changed.length === 0) return event;
+    const has = (f) => o.changed.includes(f);
+    const withTime = has("time") && canOverrideTime(event) && !!o.start_at;
+    const etag = sourceEtag(event);
+    const applied = {
+      changed: o.changed.filter((f) => f !== "time" || withTime),
+      original: fieldsOf(event),
+      stale: !!o.base_etag && !!etag && o.base_etag !== etag
+    };
+    return {
+      ...event,
+      title: has("title") && o.title ? o.title : event.title,
+      notes: has("notes") ? o.notes || null : event.notes,
+      location: has("location") ? o.location || null : event.location,
+      start_at: withTime ? o.start_at : event.start_at,
+      end_at: withTime ? o.end_at : event.end_at,
+      area_id: has("area") ? o.area_id : event.area_id,
+      attention: has("attention") && o.attention ? o.attention : event.attention,
+      override: applied,
+      // L'ultima modifica è la più recente tra l'evento e la modifica locale.
+      updated_at: o.updated_at && o.updated_at > event.updated_at ? o.updated_at : event.updated_at
+    };
+  });
+}
+
 // lib/private/items.ts
 var PRIVATE_TASK_TITLE = "Attivit\xE0 riservata";
 var PRIVATE_EVENT_TITLE = "Evento riservato";
@@ -412,7 +463,7 @@ function enabled(attention, s) {
 function planReminders(input, from, to) {
   const { settings: s, exceptions } = input;
   const tasks = input.tasks.map((t) => neutralized(t, PRIVATE_TASK_TITLE));
-  const events = input.events.map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
+  const events = applyOverrides(input.events, input.overrides ?? []).map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
   const tz = s.timezone;
   const morning = trimTime(s.morning_overview_time);
   const evening = trimTime(s.evening_review_time);

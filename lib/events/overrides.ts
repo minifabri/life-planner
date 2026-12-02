@@ -59,6 +59,8 @@ export function applyOverrides<T extends EventRow>(events: T[], overrides: Event
       area_id: has("area") ? o.area_id : event.area_id,
       attention: has("attention") && o.attention ? o.attention : event.attention,
       override: applied,
+      // L'ultima modifica è la più recente tra l'evento e la modifica locale.
+      updated_at: o.updated_at && o.updated_at > event.updated_at ? o.updated_at : event.updated_at,
     };
   });
 }

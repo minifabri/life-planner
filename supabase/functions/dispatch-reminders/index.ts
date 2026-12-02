@@ -233,6 +233,13 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   }
   const events = [...(ownEvents ?? []), ...sharedEvents];
 
+  // Modifiche locali agli eventi di Google e iCloud (D78): solo le mie, applicate dal calcolo delle notifiche.
+  const { data: overrides, error: overridesError } = await db
+    .from("event_overrides")
+    .select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at")
+    .eq("owner_id", owner);
+  if (overridesError) throw new Error(overridesError.message);
+
   const series = (events ?? []).filter((e: { rrule: string | null }) => e.rrule).map((e: { id: string }) => e.id);
   let exceptions: unknown[] = [];
   if (series.length) {
@@ -359,7 +366,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
 
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, medicines: medicines ?? [], doses, friends, shares },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, overrides: overrides ?? [], medicines: medicines ?? [], doses, friends, shares },
     from,
     to,
   );

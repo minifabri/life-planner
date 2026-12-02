@@ -147,6 +147,8 @@ export type EventOverride = {
   area_id: string | null;
   attention: Attention | null;
   base_etag: string | null;
+  /** Quando è stata fatta la modifica: conta come ultima modifica dell'evento (le notifiche in ritardo si scartano). */
+  updated_at?: string | null;
 };
 
 /** Il segno che un evento è stato modificato nell'app: com'era in origine e se la fonte è cambiata dopo. */

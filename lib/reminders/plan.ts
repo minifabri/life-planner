@@ -1,7 +1,8 @@
 import { addDays, atLocalTime, localTimeString, relativeDay, trimTime, type LocalDate } from "../dates/local";
 import { localDateString } from "../dates/today";
 import { eventsForDay } from "../events/day";
-import type { Attention, EventException, EventRow, Medicine, MedicineDose, NotificationPrefs, Profile, Task } from "../supabase/types";
+import { applyOverrides } from "../events/overrides";
+import type { Attention, EventException, EventOverride, EventRow, Medicine, MedicineDose, NotificationPrefs, Profile, Task } from "../supabase/types";
 import { PRIVATE_EVENT_TITLE, PRIVATE_TASK_TITLE, neutralized } from "../private/items";
 import { groupTasks } from "../tasks/classify";
 import { planMedicineReminders } from "../medicines/reminders";
@@ -48,6 +49,8 @@ export type PlanInput = {
   tasks: PlanTask[];
   events: EventRow[];
   exceptions: EventException[];
+  /** Modifiche locali agli eventi di Google e iCloud (D78): le notifiche seguono l'orario e l'attenzione modificati. */
+  overrides?: EventOverride[];
   /** Medicine (D74) e risposte recenti; senza, nessuna notifica delle medicine. */
   medicines?: Medicine[];
   doses?: MedicineDose[];
@@ -99,7 +102,7 @@ export function planReminders(input: PlanInput, from: Date, to: Date): PlannedRe
   const { settings: s, exceptions } = input;
   // Di un elemento riservato la notifica dice solo che c'è (technical-design.md, 4.3): niente titolo, note o luogo.
   const tasks = input.tasks.map((t) => neutralized(t, PRIVATE_TASK_TITLE));
-  const events = input.events.map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
+  const events = applyOverrides(input.events, input.overrides ?? []).map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
   const tz = s.timezone;
   const morning = trimTime(s.morning_overview_time);
   const evening = trimTime(s.evening_review_time);

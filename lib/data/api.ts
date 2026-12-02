@@ -84,7 +84,7 @@ export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = da
 /** Le modifiche locali agli eventi di altri calendari (D78): poche, quindi tutte insieme. */
 export async function fetchOverrides(): Promise<EventOverride[]> {
   return check(
-    await getSupabase().from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag"),
+    await getSupabase().from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at"),
   ) as EventOverride[];
 }
 
