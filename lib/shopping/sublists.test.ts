@@ -67,6 +67,34 @@ describe("listTabs", () => {
   });
 });
 
+describe("liste dei Film (D78)", () => {
+  const lists = [
+    list({ id: "main" }),
+    list({ id: "film", kind: "movies", name: "Film" }),
+    list({ id: "serata", kind: "movies", name: "Serata con Cleo", parent_id: "film" }),
+    list({ id: "ada-film", kind: "movies", name: "Classici", parent_id: "ada-main", owner_id: "ada" }),
+    list({ id: "ada-cena", name: "Picnic", parent_id: "ada-main", owner_id: "ada" }),
+  ];
+
+  it("ogni tipo vede solo le sue liste", () => {
+    const received = [share({ target_id: "ada-film" }), share({ id: "s2", target_id: "ada-cena" })];
+    expect(listTabs(lists, received, "bea", "movies").map((t) => [t.id, t.kind, t.name])).toEqual([
+      ["film", "main", "Film"],
+      ["serata", "own", "Serata con Cleo"],
+      ["ada-film", "received", "Classici"],
+    ]);
+    expect(listTabs(lists, received, "bea").map((t) => t.id)).toEqual(["main", "ada-cena"]);
+  });
+
+  it("riconosce la lista principale e vieta il suo nome", () => {
+    expect(isMainShopping(list({ kind: "movies" }), "bea", "movies")).toBe(true);
+    expect(isMainShopping(list({ kind: "movies" }), "bea")).toBe(false);
+    expect(listNameProblem("film", [], "movies")).toMatch(/principale/);
+    expect(listNameProblem("Spesa", [], "movies")).toBeNull();
+    expect(listNameProblem("", [], "movies")).toMatch(/Serata con Cleo/);
+  });
+});
+
 describe("listNameProblem", () => {
   it("vuoto, troppo lungo, «Spesa», doppione", () => {
     expect(listNameProblem("  ", [])).toMatch(/Scrivi un nome/);

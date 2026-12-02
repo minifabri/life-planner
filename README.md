@@ -39,7 +39,7 @@ docs/                   Product definition e technical design
 ```
 
 ## Infrastruttura
-- **Supabase**: progetto `life-planner` (eu-central-1). Segreti in Vault: `project_url`, `cron_secret`, `vapid_public_key`, `vapid_private_key`, `vapid_subject`.
+- **Supabase**: progetto `life-planner` (eu-central-1). Segreti in Vault: `project_url`, `cron_secret`, `vapid_public_key`, `vapid_private_key`, `vapid_subject`, `tmdb` (token di lettura di TMDB per la sezione Film: `select vault.create_secret('<token>', 'tmdb');` dall'SQL editor di Supabase, mai in chat né nel codice).
 - **Cron**: job `dispatch-reminders` ogni minuto → Edge Function omonima → Web Push.
 - **Vercel**: progetto `life-planner`, produzione su `life-planner-theta-mocha.vercel.app`.
 

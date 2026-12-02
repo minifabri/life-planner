@@ -3,9 +3,9 @@ import type { LocalDate } from "../dates/local";
 import { DEFAULT_TZ } from "../dates/today";
 import { getSupabase } from "../supabase/client";
 import { addDays } from "../dates/local";
-import type { DayMark, LaundryLoad, LogEntry, Medicine, MedicineDose, MealMemory, MealPlan, Outfit, OutfitFeedback, OutfitPlan, Profile, QuestionAnswer, Recurrence, ShoppingItem, Task, WardrobeItem, WardrobeWear, WishlistItem, Workout } from "../supabase/types";
+import type { DayMark, LaundryLoad, LogEntry, Medicine, MedicineDose, MealMemory, MealPlan, Movie, Outfit, OutfitFeedback, OutfitPlan, Profile, QuestionAnswer, Recurrence, ShoppingItem, Task, WardrobeItem, WardrobeWear, WishlistItem, Workout } from "../supabase/types";
 import { enqueue, flush, onOutboxChange, pendingCount, pendingEntries, type FlushResult } from "./outbox";
-import { applyToDayEvents, applyToDayMarks, applyToFeedback, applyToDoses, applyToLoads, applyToLog, applyToMedicines, applyToMealMemory, applyToMeals, applyToOutfits, applyToPantry, applyToPlans, applyToRecurrences, applyToShopping, applyToAnswers, applyToTasks, applyToWardrobe, applyToWears, applyToWishlist, applyToWorkouts, classifyStatus, type DayEvents, type Op, type SendOutcome } from "./ops";
+import { applyToDayEvents, applyToDayMarks, applyToFeedback, applyToDoses, applyToLoads, applyToLog, applyToMedicines, applyToMealMemory, applyToMeals, applyToMovies, applyToOutfits, applyToPantry, applyToPlans, applyToRecurrences, applyToShopping, applyToAnswers, applyToTasks, applyToWardrobe, applyToWears, applyToWishlist, applyToWorkouts, classifyStatus, type DayEvents, type Op, type SendOutcome } from "./ops";
 
 /** L'utente della sessione salvata sul dispositivo: si legge anche senza rete. */
 export async function currentOwner(): Promise<string | null> {
@@ -69,6 +69,8 @@ function applyToCache(op: Op, at: string) {
     queryClient.setQueryData<LaundryLoad[]>(["laundry-loads"], (old) => old && applyToLoads(old, op, at));
   } else if (op.table === "medicines") {
     queryClient.setQueryData<Medicine[]>(["medicines"], (old) => old && applyToMedicines(old, op, at));
+  } else if (op.table === "movies") {
+    queryClient.setQueryData<Movie[]>(["movies"], (old) => old && applyToMovies(old, op, at));
   } else if (op.table === "medicine_doses") {
     queryClient.setQueriesData<MedicineDose[]>({ queryKey: ["medicine-doses"] }, (old) => old && applyToDoses(old, op, at));
   } else if (op.table === "outfit_feedback") {
@@ -181,6 +183,10 @@ export async function withPendingAnswers(answers: QuestionAnswer[]): Promise<Que
 
 export async function withPendingMedicines(medicines: Medicine[]): Promise<Medicine[]> {
   return (await pending()).reduce((acc, e) => applyToMedicines(acc, e.op, e.at), medicines);
+}
+
+export async function withPendingMovies(movies: Movie[]): Promise<Movie[]> {
+  return (await pending()).reduce((acc, e) => applyToMovies(acc, e.op, e.at), movies);
 }
 
 export async function withPendingDoses(doses: MedicineDose[]): Promise<MedicineDose[]> {

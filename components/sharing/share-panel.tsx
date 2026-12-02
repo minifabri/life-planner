@@ -15,7 +15,7 @@ import { shareMessage, sharedWith, type ShareTarget } from "@/lib/sharing/shares
  * «Condividi» nel dettaglio di una cosa propria (D77): con chi è già condivisa (in attesa o accettata, con
  * «Smetti»), e gli amici a cui mandarla con un tocco. Chi riceve deve accettare. Serve la connessione.
  */
-export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
+export function SharePanel({ type, id, listKind }: { type: ShareTarget; id: string; listKind?: "shopping" | "movies" }) {
   const toast = useToast();
   const shares = useShares();
   const friends = groupConnections(useConnections().data ?? []).friends;
@@ -52,7 +52,7 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
   }
 
   const status = (accepted: boolean) =>
-    !accepted ? "In attesa di risposta" : type === "list" ? "Ce l’ha nella sua Spesa" : "Ce l’ha nella sua agenda";
+    !accepted ? "In attesa di risposta" : type === "list" ? (listKind === "movies" ? "Ce l’ha nei suoi Film" : "Ce l’ha nella sua Spesa") : "Ce l’ha nella sua agenda";
 
   return (
     <section aria-label="Condivisione" className="flex flex-col gap-2 border-t border-line pt-3">
@@ -112,7 +112,7 @@ export function SharePanel({ type, id }: { type: ShareTarget; id: string }) {
               ? "Con chi? Dopo aver accettato potrà completarla per tutti, non modificarla."
               : type === "list"
                 ? role === "edit"
-                  ? "Con chi? Dopo aver accettato potrà aggiungere, spuntare e togliere articoli."
+                  ? `Con chi? Dopo aver accettato potrà aggiungere, ${listKind === "movies" ? "segnare come visti e togliere film" : "spuntare e togliere articoli"}.`
                   : "Con chi? Dopo aver accettato vedrà la lista, senza modificarla."
                 : "Con chi? Vedrà l’evento dopo aver accettato, senza poterlo modificare."}
           </p>

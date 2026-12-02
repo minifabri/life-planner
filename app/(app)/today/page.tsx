@@ -7,6 +7,7 @@ import { DayOutfits } from "@/components/wardrobe/today-outfit";
 import { LaundryPanel } from "@/components/wardrobe/laundry-panel";
 import { MealFollowUp } from "@/components/meals/meal-followup";
 import { MedicineFollowUp } from "@/components/medicines/medicine-followup";
+import { MovieFollowUp } from "@/components/movies/movie-followup";
 import { ShipmentFollowUp } from "@/components/wishlist/shipment-followup";
 import { FriendRequests } from "@/components/sharing/friend-requests";
 import { ShareRequests } from "@/components/sharing/share-requests";
@@ -415,6 +416,8 @@ export default function TodayPage() {
           ) : null}
 
           {isToday ? <MedicineFollowUp today={today} /> : null}
+
+          {isToday ? <MovieFollowUp /> : null}
 
           <DayOutfits day={day} today={today} />
 

@@ -10,6 +10,7 @@ export default function ListsLayout({ children }: { children: ReactNode }) {
           { href: "/lists/shopping", label: "Spesa" },
           { href: "/lists/meals", label: "Pasti" },
           { href: "/lists/wishlist", label: "Acquisti" },
+          { href: "/lists/movies", label: "Film" },
           { href: "/lists/wardrobe", label: "Guardaroba" },
           { href: "/lists/medicines", label: "Medicine" },
         ]}

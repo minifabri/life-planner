@@ -206,9 +206,9 @@ export type LogCategory = {
 
 export type List = {
   id: string;
-  kind: "shopping" | "wishlist";
+  kind: "shopping" | "wishlist" | "movies";
   name: string;
-  /** Sottolista della Spesa (D77): la Spesa principale a cui appartiene. */
+  /** Sottolista della Spesa o dei Film (D77, D78): la lista principale a cui appartiene. */
   parent_id?: string | null;
   /** Chi la possiede: con le sottoliste condivise può essere un amico. */
   owner_id?: string;
@@ -542,4 +542,34 @@ export type Template = {
   id: string;
   name: string;
   items: TemplateItem[];
+};
+
+export type MovieStatus = "to_watch" | "watched";
+
+/** Un film in una lista (D78). Senza `tmdb_id` è stato scritto a mano. */
+export type Movie = {
+  id: string;
+  /** Di chi possiede la lista. Manca solo sulle righe create offline e non ancora inviate. */
+  owner_id?: string;
+  /** Chi l'ha aggiunto: in una lista condivisa può essere un amico. */
+  created_by?: string | null;
+  /** Chi l'ha segnato come visto. */
+  watched_by?: string | null;
+  list_id: string;
+  tmdb_id: number | null;
+  title: string;
+  original_title: string | null;
+  year: number | null;
+  /** Percorso della locandina su TMDB, per esempio "/abc.jpg". */
+  poster_path: string | null;
+  overview: string | null;
+  runtime_min: number | null;
+  genres: string[];
+  status: MovieStatus;
+  /** Giorno in cui è stato visto (YYYY-MM-DD), solo se `status = "watched"`. */
+  watched_at: string | null;
+  /** La «Serata film» in calendario. */
+  event_id: string | null;
+  created_at: string;
+  updated_at: string;
 };

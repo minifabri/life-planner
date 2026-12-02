@@ -10,15 +10,41 @@ import { FriendAvatar } from "@/components/sharing/friend-avatar";
 import { SharePanel } from "@/components/sharing/share-panel";
 import { useShareAction } from "@/components/sharing/use-share-action";
 import { useShares } from "@/lib/data/shares";
+import { createMovieList, deleteMovieList, renameMovieList } from "@/lib/data/movies";
 import { createSublist, deleteSublist, renameSublist } from "@/lib/data/shopping";
-import { listNameProblem, receivedLabel, type ListTab } from "@/lib/shopping/sublists";
+import { listNameProblem, receivedLabel, type ListTab, type SublistKind } from "@/lib/shopping/sublists";
+
+/** Cosa cambia tra le liste della Spesa e quelle dei Film: testi, scritture sul database, cosa si ricarica. */
+const SCOPES = {
+  shopping: {
+    nav: "Liste della Spesa",
+    placeholder: "Cena di sabato",
+    hint: "Una lista dentro la Spesa, che puoi condividere con un amico. La Spesa principale resta solo tua.",
+    deleteLabel: "Elimina con gli articoli",
+    create: createSublist,
+    rename: renameSublist,
+    remove: deleteSublist,
+    refresh: ["shopping-items"],
+  },
+  movies: {
+    nav: "Liste dei Film",
+    placeholder: "Serata con Cleo",
+    hint: "Una lista dentro Film, che puoi condividere con un amico. La lista Film principale resta solo tua.",
+    deleteLabel: "Elimina con i film",
+    create: createMovieList,
+    rename: renameMovieList,
+    remove: deleteMovieList,
+    refresh: ["movies"],
+  },
+} as const;
 
 /** Le liste della Spesa (D77): la principale, le proprie sottoliste, quelle ricevute; più «Nuova lista». */
-export function ListTabs({ tabs, current, onSelect }: { tabs: ListTab[]; current: string | undefined; onSelect: (id: string) => void }) {
+export function ListTabs({ tabs, current, onSelect, scope = "shopping" }: { tabs: ListTab[]; current: string | undefined; onSelect: (id: string) => void; scope?: SublistKind }) {
   const [creating, setCreating] = useState(false);
+  const sc = SCOPES[scope];
   return (
     <>
-      <nav aria-label="Liste della Spesa" className="no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto px-5 md:-mx-10 md:px-10">
+      <nav aria-label={sc.nav} className="no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto px-5 md:-mx-10 md:px-10">
         {tabs.map((t) => {
           const on = t.id === current;
           return (
@@ -49,9 +75,10 @@ export function ListTabs({ tabs, current, onSelect }: { tabs: ListTab[]; current
         <ListNameSheet
           title="Nuova lista"
           existing={tabs.filter((t) => t.kind === "own").map((t) => t.name)}
+          scope={scope}
           onClose={() => setCreating(false)}
           onSave={async (name) => {
-            const id = await createSublist(name);
+            const id = await sc.create(name);
             onSelect(id);
           }}
         />
@@ -65,12 +92,14 @@ function ListNameSheet({
   title,
   initial = "",
   existing,
+  scope,
   onSave,
   onClose,
 }: {
   title: string;
   initial?: string;
   existing: string[];
+  scope: SublistKind;
   onSave: (name: string) => Promise<void>;
   onClose: () => void;
 }) {
@@ -80,7 +109,7 @@ function ListNameSheet({
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    const problem = listNameProblem(name, existing.filter((e) => e !== initial));
+    const problem = listNameProblem(name, existing.filter((e) => e !== initial), scope);
     if (problem) return setError(problem);
     setBusy(true);
     try {
@@ -111,13 +140,13 @@ function ListNameSheet({
               setName(e.target.value);
               setError(null);
             }}
-            placeholder="Cena di sabato"
+            placeholder={SCOPES[scope].placeholder}
             autoComplete="off"
             enterKeyHint="done"
             className={inputClass}
           />
         </Field>
-        <p className="text-xs text-text-3">Una lista dentro la Spesa, che puoi condividere con un amico. La Spesa principale resta solo tua.</p>
+        <p className="text-xs text-text-3">{SCOPES[scope].hint}</p>
         {error ? (
           <p role="alert" className="text-sm text-gold">
             {error}
@@ -135,7 +164,8 @@ function ListNameSheet({
  * Sopra gli articoli di una sottolista: per una propria, «Condividi», «Rinomina» ed «Elimina»; per una ricevuta,
  * da chi arriva, cosa si può fare ed «Esci».
  */
-export function SublistHeader({ tab, ownNames, onGone }: { tab: ListTab; ownNames: string[]; onGone: () => void }) {
+export function SublistHeader({ tab, ownNames, onGone, scope = "shopping" }: { tab: ListTab; ownNames: string[]; onGone: () => void; scope?: SublistKind }) {
+  const sc = SCOPES[scope];
   const qc = useQueryClient();
   const toast = useToast();
   const shares = useShares().data ?? [];
@@ -173,9 +203,9 @@ export function SublistHeader({ tab, ownNames, onGone }: { tab: ListTab; ownName
 
   async function remove() {
     try {
-      await deleteSublist(tab.id);
+      await sc.remove(tab.id);
       await qc.invalidateQueries({ queryKey: ["lists"] });
-      await qc.invalidateQueries({ queryKey: ["shopping-items"] });
+      for (const key of sc.refresh) await qc.invalidateQueries({ queryKey: [key] });
       toast({ message: `Lista «${tab.name}» eliminata` });
       onGone();
     } catch {
@@ -194,7 +224,7 @@ export function SublistHeader({ tab, ownNames, onGone }: { tab: ListTab; ownName
         </Button>
         {confirmDelete ? (
           <>
-            <Button onClick={() => void remove()}>Elimina con gli articoli</Button>
+            <Button onClick={() => void remove()}>{sc.deleteLabel}</Button>
             <Button variant="quiet" onClick={() => setConfirmDelete(false)}>
               Annulla
             </Button>
@@ -205,14 +235,15 @@ export function SublistHeader({ tab, ownNames, onGone }: { tab: ListTab; ownName
           </Button>
         )}
       </div>
-      {sharing ? <SharePanel type="list" id={tab.id} /> : null}
+      {sharing ? <SharePanel type="list" id={tab.id} listKind={scope} /> : null}
       {renaming ? (
         <ListNameSheet
           title="Rinomina la lista"
           initial={tab.name}
           existing={ownNames}
+          scope={scope}
           onClose={() => setRenaming(false)}
-          onSave={(name) => renameSublist(tab.id, name)}
+          onSave={(name) => sc.rename(tab.id, name)}
         />
       ) : null}
     </div>

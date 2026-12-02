@@ -1,6 +1,6 @@
 import { addDays, startOfLocalDay, type LocalDate } from "../dates/local";
 import { inPantry } from "../shopping/pantry";
-import type { DayMark, EventException, EventRow, LaundryLoad, LogEntry, Medicine, MedicineDose, MealMemory, MealPlan, Outfit, OutfitFeedback, OutfitPlan, QuestionAnswer, Recurrence, ShoppingItem, Task, WardrobeItem, WardrobeWear, WishlistItem, Workout } from "../supabase/types";
+import type { DayMark, EventException, EventRow, LaundryLoad, LogEntry, Medicine, MedicineDose, MealMemory, Movie, MealPlan, Outfit, OutfitFeedback, OutfitPlan, QuestionAnswer, Recurrence, ShoppingItem, Task, WardrobeItem, WardrobeWear, WishlistItem, Workout } from "../supabase/types";
 
 /**
  * Una modifica ai dati, descritta in modo che si possa sia inviare a Supabase
@@ -26,7 +26,8 @@ export type Table =
   | "laundry_loads"
   | "question_answers"
   | "medicines"
-  | "medicine_doses";
+  | "medicine_doses"
+  | "movies";
 
 export type Row = Record<string, unknown>;
 export type Filter = [column: string, op: "eq" | "gt", value: string | number | boolean];
@@ -470,4 +471,24 @@ export function classifyStatus(status: number, hasError: boolean): SendOutcome {
   if (!hasError && status >= 200 && status < 300) return "done";
   if (status === 0 || status >= 500 || status === 401 || status === 408 || status === 429) return "retry";
   return "rejected";
+}
+
+/** I film dopo una modifica in attesa. */
+export function applyToMovies(movies: Movie[], op: Op, at: string): Movie[] {
+  if (op.table !== "movies") return movies;
+  return applyToRows(movies, op, (row) => ({
+    tmdb_id: null,
+    original_title: null,
+    year: null,
+    poster_path: null,
+    overview: null,
+    runtime_min: null,
+    genres: [],
+    status: "to_watch",
+    watched_at: null,
+    event_id: null,
+    created_at: at,
+    updated_at: at,
+    ...(row as Partial<Movie> & { id: string; list_id: string; title: string }),
+  }));
 }
