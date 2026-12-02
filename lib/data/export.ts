@@ -22,7 +22,7 @@ async function fetchAll(table: string, key: string, onlyOpen: string | null, me:
 }
 
 /** Tabelle che contengono anche righe condivise da altri. */
-const SHARED_TABLES = new Set(["events", "event_exceptions", "tasks", "lists", "shopping_items"]);
+const SHARED_TABLES = new Set(["events", "event_exceptions", "tasks", "lists", "shopping_items", "movies"]);
 
 /** Colonna che segna le righe riservate: a Log bloccato restano sul server. */
 const RESERVED_COLUMN: Record<string, string> = { log_entries: "is_sensitive", tasks: "is_private", events: "is_private" };

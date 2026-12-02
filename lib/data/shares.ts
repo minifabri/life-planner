@@ -51,6 +51,7 @@ async function refresh() {
   await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   await queryClient.invalidateQueries({ queryKey: ["lists"] });
   await queryClient.invalidateQueries({ queryKey: ["shopping-items"] });
+  await queryClient.invalidateQueries({ queryKey: ["movies"] });
 }
 
 export async function shareItem(type: ShareTarget, id: string, recipient: string, role: "view" | "edit" = "view"): Promise<ShareResult> {

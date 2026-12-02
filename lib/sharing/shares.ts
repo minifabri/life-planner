@@ -37,7 +37,14 @@ export type Share = {
   created_at: string;
   /** Quando ho fatto l'ultima scelta (solo se l'ho fatta io): serve all'Annulla. */
   acted_at: string | null;
+  /** Per le liste: della Spesa o dei Film (D78). */
+  list_kind?: "shopping" | "movies" | null;
 };
+
+/** Dove finisce una lista ricevuta: «nella tua Spesa», «nei tuoi Film». */
+export function listPlace(kind: Share["list_kind"]): string {
+  return kind === "movies" ? "nei tuoi Film" : "nella tua Spesa";
+}
 
 /** Risposta di `share_item`. */
 export type ShareResult = "sent" | "already" | "not_friend" | "not_allowed";
@@ -173,15 +180,15 @@ export function shareMessage(result: ShareResult | "network", who: Pick<Share, "
 }
 
 /** Il testo del toast dopo una risposta o una modifica. */
-export function shareAnswerMessage(answer: ShareAnswer, s: Pick<Share, "name" | "email" | "title"> & Partial<Pick<Share, "target_type">>): string {
+export function shareAnswerMessage(answer: ShareAnswer, s: Pick<Share, "name" | "email" | "title"> & Partial<Pick<Share, "target_type" | "list_kind">>): string {
   const who = displayName(s);
   switch (answer) {
     case "accept":
-      return s.target_type === "list" ? `«${s.title}» adesso è nella tua Spesa.` : `«${s.title}» adesso è anche nella tua agenda.`;
+      return s.target_type === "list" ? `«${s.title}» adesso è ${listPlace(s.list_kind)}.` : `«${s.title}» adesso è anche nella tua agenda.`;
     case "decline":
       return "Rifiutato. Non te lo riproponiamo.";
     case "leave":
-      return s.target_type === "list" ? `«${s.title}» non è più nella tua Spesa.` : `«${s.title}» non è più nella tua agenda.`;
+      return s.target_type === "list" ? `«${s.title}» non è più ${listPlace(s.list_kind)}.` : `«${s.title}» non è più nella tua agenda.`;
     case "revoke":
       return `Non condividi più «${s.title}» con ${who}.`;
     case "undo":

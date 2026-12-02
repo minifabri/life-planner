@@ -32,6 +32,7 @@ export const EXPORT_TABLES = [
   { name: "question_answers", key: "id" },
   { name: "medicines", key: "id" },
   { name: "medicine_doses", key: "id" },
+  { name: "movies", key: "id" },
   { name: "icloud_calendars", key: "id" },
 ] as const;
 

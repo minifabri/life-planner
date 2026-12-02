@@ -60,6 +60,12 @@ const PATHS = {
   ),
   chevronLeft: <path d="M15 6l-6 6 6 6" />,
   chevronRight: <path d="M9 6l6 6-6 6" />,
+  film: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4" />
+    </>
+  ),
   pill: (
     <>
       <path d="M10.5 20.5 3.5 13.5a4.95 4.95 0 0 1 7-7l7 7a4.95 4.95 0 0 1-7 7z" />

@@ -668,6 +668,12 @@ Il Log sensibile **non** viene salvato in IndexedDB in chiaro: resta online-only
 - Le scritture vanno dritte nel database: l'app le vede alla prossima lettura (non passano dalla outbox). Gli eventi non vengono scritti su Google Calendar (la sync è in sola lettura, 9.1b).
 - Logica pura in `lib/chatgpt/actions.ts` e schema in `lib/chatgpt/openapi.ts`, con test; impacchettati per la funzione in `chatgpt.gen.js` (`pnpm build:functions`). Istruzioni del GPT in `lib/chatgpt/instructions.ts` (italiano neutro, cibo vegano, conferma prima di scrivere), copiabili dalle Impostazioni.
 
+### 9.10 Film e TMDB [RICHIESTO il 2 dicembre 2026, D78; realizzato nell'incremento 46]
+- **Edge Function `tmdb`** (utente verificato nel codice con `auth.getUser`, come `imayoga-feed`; senza verifica JWT della piattaforma). Azioni: `search` (titolo, `/search/movie`), `details` (`/movie/{id}` con `watch/providers`, regione IT; `in_theaters` solo per uscite recenti, da `/movie/now_playing?region=IT`), `suggest` (`/movie/{id}/recommendations` degli ultimi tre film visti, a turno; altrimenti `/trending/movie/week`; esclude ciò che è già in lista). Lingua `it-IT`. Risposte ripulite e limitate nei campi (la locandina deve essere un percorso `/nome.jpg`, come vincola anche il database).
+- **Token**: segreto `tmdb` in Vault, letto solo da `tmdb_get_token()` (service role). Mai nel client né nel codice. Senza segreto la funzione risponde `not_configured` e l'app lascia aggiungere i film a mano.
+- **Privacy**: a TMDB arrivano solo il titolo cercato o i numeri dei film, mai dati dell'utente. Le locandine si caricano da `image.tmdb.org` con `referrerPolicy=no-referrer`.
+- **Crediti**: obbligatori per TMDB e, per dove vederlo, JustWatch; stanno in Impostazioni › Film e sotto «Dove vederlo».
+
 ## 10. Export, backup, eliminazione
 
 - **Export** [APPROVATO: dati esportabili] da Impostazioni → Dati: archivio ZIP con un file JSON per tabella, CSV per Spesa, Wishlist, Log e Pasti, `.ics` per gli eventi creati nell'app. Generato da `/api/export` con il token dell'utente.
@@ -1171,6 +1177,15 @@ L'ordine segue l'uso quotidiano: dopo l'incremento 5 l'app sostituisce già prom
   - **Limite noto**: un articolo urgente di una sottolista condivisa, spuntato da chi riceve, non completa l'attività «Comprare …» di chi possiede la lista (la RLS delle attività non lo permette); la completa la prossima volta chi la possiede.
 - **45 Spesa e sottoliste** (piano): `lists.parent_id`, `shopping_items.created_by`, policy su `lists` e `shopping_items` (`edit` o `view`), sezioni in Spesa, spostamento di un articolo tra Spesa e sottolista, catalogo appreso per chi spunta.
 - **Test**: per ogni tabella toccata uno script in `supabase/tests/` con due utenti finti in una transazione annullata (prima e dopo il Sì, dopo l'uscita, dopo la fine dell'amicizia); advisor di sicurezza dopo ogni migrazione.
+
+**Incremento 46 — Film** *(2 dicembre 2026, su richiesta di Bibi, D78)*
+- Migrazione `20261202120000_movies.sql` (applicata al progetto `life-planner`; verifica `supabase/tests/movies_check.sql`: 25 su 26 «ok» alla prima esecuzione, l'unico «diverso» era il test che contava anche condivisioni reali di altri account, corretto): `lists.kind` accetta `movies`; `lists_parent_kind` e `lists_check_parent` valgono per Spesa e Film (una sottolista sta dentro la principale dello stesso tipo); lista Film principale per gli account esistenti e in `handle_new_user`; tabella `movies` con RLS e le quattro policy (`owner_id = auth.uid()` o lista in `shared_ids('list')`, scrittura con `'edit'`), trigger `movies_bind_list` (il film è di chi possiede la lista, `created_by`, `watched_by` e `watched_at` impostati dal server, chi riceve non sposta né collega a eventi), indice unico `(list_id, tmdb_id)`, realtime; `my_shares()` restituisce anche `list_kind` (per «nei tuoi Film»); `tmdb_get_token()`. Advisor di sicurezza: nessun avviso nuovo.
+- Edge Function `tmdb` pubblicata (sezione 9.10). **Da fare a mano**: `select vault.create_secret('<token di lettura TMDB>', 'tmdb');`
+- `lib/movies/movies.ts` (puro, con test): locandina, dettagli, doppioni, viste, «Stasera cosa guardiamo?» (`pickTonight`), domanda «Avete visto …?» (`seenQuestions`, chiave `movie-seen:<id>` in `question_answers`). `lib/movies/tmdb.ts` (puro, con test): lettura prudente delle risposte e punti di partenza dei suggerimenti. `lib/shopping/sublists.ts` generalizzato per tipo di lista (Spesa / Film).
+- Dati: `lib/data/movies.ts` (film dalla outbox con Annulla; liste con nome solo con la rete), `lib/data/tmdb.ts`, tabella `movies` in `Table`, nel sync, nella cache persistita e nell'export.
+- Interfaccia: `/lists/movies`, `MovieAddSheet`, `MovieSheet`, `TonightSheet`, `MovieFollowUp` in Oggi, schede e intestazione delle liste riusate dalla Spesa (`components/shopping/sublists.tsx` con `scope`), icona `film`, voce nel selettore di Liste e nella barra laterale, crediti in Impostazioni.
+- Fuori da questo incremento: serie TV, voto e nota, ricerca globale e ChatGPT per i film.
+- Criteri: lint, typecheck, test e build; dal telefono: dopo aver salvato il segreto, cerca «perfect days», aggiungilo (locandina, durata, generi), aprilo (dove vederlo), «Serata film» per domani sera, segnalo come visto e usa Annulla; crea «Serata con Cleo», condividila con un amico che può modificare e verifica che lui aggiunga e segni come visto; dopo l'ora della serata, in Oggi compare «Avete visto …?».
 
 ## 14. Decisioni approvate
 
