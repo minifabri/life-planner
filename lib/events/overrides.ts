@@ -111,3 +111,27 @@ export const FIELD_LABEL: Record<OverrideField, string> = {
   area: "area",
   attention: "attenzione",
 };
+
+/** I valori attuali di un evento (già con la modifica applicata) nella forma che si salva. */
+function editsOf(event: EventRow): OverrideEdits {
+  return {
+    title: event.title,
+    notes: event.notes ?? "",
+    location: event.location ?? "",
+    start_at: event.start_at,
+    end_at: event.end_at,
+    area_id: event.area_id,
+    attention: event.attention,
+  };
+}
+
+/** La modifica com'è ora, per rimetterla con Annulla; `null` se l'evento non ha modifiche. */
+export function currentOverrideRow(event: EventRow): ReturnType<typeof overrideRow> {
+  return event.override ? overrideRow(event.override.original, editsOf(event), canOverrideTime(event)) : null;
+}
+
+/** La modifica da salvare quando si sposta o si ridimensiona un evento esterno: cambiano solo inizio e fine. */
+export function retimedOverrideRow(event: EventRow, startAt: string, endAt: string | null): ReturnType<typeof overrideRow> {
+  const original = event.override?.original ?? editsOf(event);
+  return overrideRow(original, { ...editsOf(event), start_at: startAt, end_at: endAt }, canOverrideTime(event));
+}

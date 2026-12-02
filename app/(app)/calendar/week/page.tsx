@@ -4,7 +4,7 @@ import { useState } from "react";
 import { getISOWeek } from "date-fns";
 import { CalendarError, CalendarHeader } from "@/components/calendar/calendar-header";
 import { useCalendar } from "@/components/calendar/use-calendar";
-import { TaskChip, WeekGrid, type Dragged } from "@/components/calendar/week-grid";
+import { TaskChip, WeekGrid, type Dragged, type RetimeMode, type RetimeTarget } from "@/components/calendar/week-grid";
 import { AreaDot } from "@/components/today/task-row";
 import { DaySigns } from "@/components/days/day-signs";
 import { ItemEditor } from "@/components/today/item-editor";
@@ -12,14 +12,15 @@ import { KindIcon } from "@/components/today/quiet-events";
 import { Icon } from "@/components/ui/icon";
 import { Diamond } from "@/components/ui/marks";
 import { useToast } from "@/components/ui/toast";
-import { canMoveEvent, dayHighlights, freeLabel, moveEventPatch, periodTasks, weekDays } from "@/lib/calendar/view";
+import { canMoveEvent, dayHighlights, freeLabel, instantAtMinute, minutesToTime, moveEventPatch, periodTasks, weekDays, type Placement } from "@/lib/calendar/view";
 import { addDays, dueLabel, localTimeString, shortDate, weekStart, weekdayName, type LocalDate } from "@/lib/dates/local";
 import { daySigns, signsText } from "@/lib/days/marks";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
 import { WorkoutIcon } from "@/components/workouts/workout-row";
 import { WorkoutSheet } from "@/components/workouts/workout-sheet";
-import { useProfile, useTimezone, useToday } from "@/lib/data/hooks";
-import { updateTask } from "@/lib/data/api";
+import { useInvalidateDay, useProfile, useTimezone, useToday } from "@/lib/data/hooks";
+import { saveOverride, updateTask } from "@/lib/data/api";
+import { currentOverrideRow, retimedOverrideRow } from "@/lib/events/overrides";
 
 export default function WeekPage() {
   const tz = useTimezone();
@@ -29,6 +30,7 @@ export default function WeekPage() {
   const [anchor, setAnchor] = useState<LocalDate | null>(null);
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const toast = useToast();
+  const invalidate = useInvalidateDay();
   const from = anchor ?? weekStart(today);
   const days = weekDays(from);
   const cal = useCalendar(days);
@@ -60,6 +62,46 @@ export default function WeekPage() {
         moved(event.title, () => void cal.moveEvent({ ...event, ...patch }, { start_date: event.start_date, end_date: event.end_date, start_at: event.start_at, end_at: event.end_at })),
       );
     }
+  }
+
+  /** Un blocco spostato o ridimensionato nella griglia (stile Outlook): salva e dà il tempo di annullare. */
+  function retime(target: RetimeTarget, to: Placement, mode: RetimeMode) {
+    const where = `${weekdayName(to.day).slice(0, 3)} ${Number(to.day.slice(8))} ${minutesToTime(to.startMin)}–${minutesToTime(to.endMin)}`;
+    const done = (title: string, undo: () => void, localOnly = false) =>
+      toast({ message: `${mode === "move" ? "Spostato" : "Durata cambiata"}: ${title} → ${where}${localOnly ? " (solo nell’app)" : ""}`, actionLabel: "Annulla", onAction: undo });
+    const failed = () => toast({ message: "Non è stato possibile salvare. Riprova.", tone: "warn" });
+
+    if (target.kind === "task") {
+      const t = target.task;
+      const previous = { date: t.date, time: t.time, duration_min: t.duration_min, original_date: t.original_date };
+      const duration = mode === "resize" ? to.endMin - to.startMin : t.duration_min;
+      void actions.retime(t, to.day, minutesToTime(to.startMin), duration).then((ok) => {
+        if (ok) done(t.title, () => void updateTask(t, previous));
+      });
+      return;
+    }
+
+    const e = target.occurrence.event;
+    const start_at = instantAtMinute(to.day, to.startMin, e.tz).toISOString();
+    // Un evento senza fine resta senza fine finché non lo si allunga.
+    const end_at = e.end_at || mode === "resize" ? instantAtMinute(to.day, to.endMin, e.tz).toISOString() : null;
+    if (canMoveEvent(e)) {
+      const previous = { start_at: e.start_at, end_at: e.end_at };
+      void cal.moveEvent(e, { start_at, end_at }).then(() => done(e.title, () => void cal.moveEvent({ ...e, start_at, end_at }, previous)));
+      return;
+    }
+    // Eventi di Google e iCloud: la modifica resta nell'app, l'originale non cambia (D78).
+    if (cal.offline) {
+      toast({ message: "Per spostare un evento di un altro calendario serve la connessione.", tone: "warn" });
+      return;
+    }
+    const previous = currentOverrideRow(e);
+    void saveOverride(e, retimedOverrideRow(e, start_at, end_at))
+      .then(() => {
+        invalidate();
+        done(e.title, () => void saveOverride(e, previous).then(invalidate).catch(failed), true);
+      })
+      .catch(failed);
   }
 
   return (
@@ -207,7 +249,11 @@ export default function WeekPage() {
             onEdit={cal.setEditor}
             onEditWorkout={cal.setWorkout}
             onCreate={(day, draft) => cal.setEditor({ kind: "new", day, draft })}
+            onRetime={retime}
           />
+          <p className="hidden text-xs text-text-3 md:block">
+            Trascina un evento o un’attività con orario per spostarli, il bordo in basso per cambiarne la durata. Da tastiera: Alt + frecce su/giù (con Maiusc, la durata).
+          </p>
 
           <button
             type="button"

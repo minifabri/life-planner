@@ -10,6 +10,9 @@ import {
   freeLabel,
   hourRange,
   layoutBlocks,
+  dragPlacement,
+  instantAtMinute,
+  minutesToTime,
   monthGrid,
   moveEventPatch,
   outsideHours,
@@ -313,5 +316,42 @@ describe("slotAt", () => {
   it("resta dentro la giornata", () => {
     expect(slotAt(-600, 8)).toEqual({ start: "00:00", end: "01:00" });
     expect(slotAt(16 * 60, 8)).toEqual({ start: "23:30", end: "23:59" });
+  });
+});
+
+describe("trascinamento nella griglia", () => {
+  const origin = { day: "2026-12-03", startMin: 600, endMin: 660 };
+
+  it("spostare mantiene la durata e arrotonda al quarto d'ora", () => {
+    expect(dragPlacement(origin, "move", { day: "2026-12-03", min: 7 * 60 + 40 }, 20)).toEqual({ day: "2026-12-03", startMin: 7 * 60 + 15, endMin: 7 * 60 + 15 + 60 });
+  });
+
+  it("si può cambiare giorno e il blocco resta dentro la giornata", () => {
+    expect(dragPlacement(origin, "move", { day: "2026-12-05", min: 23 * 60 + 50 }, 0)).toEqual({ day: "2026-12-05", startMin: 23 * 60, endMin: 24 * 60 });
+    expect(dragPlacement(origin, "move", { day: "2026-12-04", min: -30 }, 0)).toMatchObject({ day: "2026-12-04", startMin: 0, endMin: 60 });
+  });
+
+  it("un blocco senza durata resta senza durata", () => {
+    expect(dragPlacement({ day: "2026-12-03", startMin: 600, endMin: 600 }, "move", { day: "2026-12-03", min: 735 }, 0)).toEqual({ day: "2026-12-03", startMin: 735, endMin: 735 });
+  });
+
+  it("ridimensionare muove solo la fine, almeno un passo dopo l'inizio, nello stesso giorno", () => {
+    expect(dragPlacement(origin, "resize", { day: "2026-12-04", min: 11 * 60 + 40 })).toEqual({ day: "2026-12-03", startMin: 600, endMin: 11 * 60 + 45 });
+    expect(dragPlacement(origin, "resize", { day: "2026-12-03", min: 300 })).toEqual({ day: "2026-12-03", startMin: 600, endMin: 615 });
+    expect(dragPlacement(origin, "resize", { day: "2026-12-03", min: 5000 }).endMin).toBe(24 * 60);
+  });
+
+  it("ridimensionando si parte dalla fine vera, anche se il blocco è disegnato più alto", () => {
+    // Un blocco di 30 minuti (10:00–10:30) è disegnato come se ne durasse 50: lo si afferra a 10:50.
+    const short = { day: "2026-12-03", startMin: 600, endMin: 630 };
+    expect(dragPlacement(short, "resize", { day: "2026-12-03", min: 650 }, 20)).toEqual({ day: "2026-12-03", startMin: 600, endMin: 630 });
+    expect(dragPlacement(short, "resize", { day: "2026-12-03", min: 710 }, 20)).toEqual({ day: "2026-12-03", startMin: 600, endMin: 690 });
+  });
+
+  it("minuti e istanti", () => {
+    expect(minutesToTime(0)).toBe("00:00");
+    expect(minutesToTime(24 * 60)).toBe("24:00");
+    expect(instantAtMinute("2026-12-03", 9 * 60 + 30, "Europe/Rome").toISOString()).toBe("2026-12-03T08:30:00.000Z");
+    expect(instantAtMinute("2026-12-03", 24 * 60, "Europe/Rome").toISOString()).toBe("2026-12-03T23:00:00.000Z");
   });
 });

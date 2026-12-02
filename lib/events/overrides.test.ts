@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventOverride, EventRow } from "../supabase/types";
-import { applyOverrides, canOverride, canOverrideTime, overrideRow } from "./overrides";
+import { applyOverrides, canOverride, canOverrideTime, currentOverrideRow, overrideRow, retimedOverrideRow } from "./overrides";
 
 function event(over: Partial<EventRow> = {}): EventRow {
   return {
@@ -111,5 +111,29 @@ describe("overrideRow", () => {
 
   it("un titolo vuoto non cambia il titolo", () => {
     expect(overrideRow(original, { ...same, title: "   " }, true)).toBeNull();
+  });
+});
+
+describe("spostare e ridimensionare un evento esterno", () => {
+  it("salva solo l'orario nuovo, partendo dall'originale", () => {
+    const row = retimedOverrideRow(event(), "2026-12-03T10:30:00.000Z", "2026-12-03T11:30:00.000Z");
+    expect(row).toMatchObject({ changed: ["time"], start_at: "2026-12-03T10:30:00.000Z", end_at: "2026-12-03T11:30:00.000Z", title: null, notes: null });
+  });
+
+  it("rimettere l'orario originale toglie la modifica", () => {
+    const [moved] = applyOverrides([event()], [override({ changed: ["time"], start_at: "2026-12-03T10:30:00.000Z", end_at: "2026-12-03T11:30:00.000Z" })]);
+    expect(retimedOverrideRow(moved, "2026-12-03T09:00:00.000Z", "2026-12-03T10:00:00.000Z")).toBeNull();
+  });
+
+  it("un secondo spostamento conserva le altre modifiche", () => {
+    const [edited] = applyOverrides([event()], [override({ changed: ["title", "time"], title: "Mio", start_at: "2026-12-03T10:30:00.000Z", end_at: "2026-12-03T11:30:00.000Z" })]);
+    const row = retimedOverrideRow(edited, "2026-12-03T14:00:00.000Z", "2026-12-03T15:00:00.000Z");
+    expect(row).toMatchObject({ changed: ["title", "time"], title: "Mio", start_at: "2026-12-03T14:00:00.000Z" });
+  });
+
+  it("per Annulla si ricostruisce la modifica com'era", () => {
+    const [edited] = applyOverrides([event()], [override({ changed: ["time"], start_at: "2026-12-03T10:30:00.000Z", end_at: "2026-12-03T11:30:00.000Z" })]);
+    expect(currentOverrideRow(edited)).toMatchObject({ changed: ["time"], start_at: "2026-12-03T10:30:00.000Z" });
+    expect(currentOverrideRow(event())).toBeNull();
   });
 });

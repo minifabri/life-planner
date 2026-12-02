@@ -323,6 +323,48 @@ export function timedBlocks(view: DayView): (TimedBlock & { occurrence?: Occurre
   ];
 }
 
+/** Passo del trascinamento nella griglia oraria, in minuti. */
+export const DRAG_STEP_MIN = 15;
+
+export type Placement = { day: LocalDate; startMin: number; endMin: number };
+
+function snap(min: number, step: number): number {
+  return Math.round(min / step) * step;
+}
+
+/**
+ * Dove finisce un blocco trascinato nella griglia (stile Outlook). `pointer` è il giorno e il minuto sotto il puntatore;
+ * `grabMin` è lo scarto tra l'inizio del blocco (la fine, se si ridimensiona) e il punto in cui lo si è afferrato: un blocco corto
+ * è disegnato più alto della sua durata, e così il bordo non "salta".
+ * Spostare mantiene la durata (anche zero) e resta nel giorno; ridimensionare muove solo la fine, almeno un passo dopo l'inizio.
+ */
+export function dragPlacement(
+  origin: Placement,
+  mode: "move" | "resize",
+  pointer: { day: LocalDate; min: number },
+  grabMin = 0,
+  step: number = DRAG_STEP_MIN,
+): Placement {
+  const duration = origin.endMin - origin.startMin;
+  if (mode === "resize") {
+    const endMin = Math.min(24 * 60, Math.max(origin.startMin + step, snap(pointer.min - grabMin, step)));
+    return { day: origin.day, startMin: origin.startMin, endMin };
+  }
+  const startMin = Math.min(24 * 60 - Math.max(duration, 0), Math.max(0, snap(pointer.min - grabMin, step)));
+  return { day: pointer.day, startMin, endMin: startMin + duration };
+}
+
+/** "HH:mm" di un minuto della giornata (1440 è la mezzanotte di fine giornata). */
+export function minutesToTime(min: number): string {
+  const m = Math.min(24 * 60, Math.max(0, Math.round(min)));
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** L'istante di un giorno e di un minuto della giornata nel fuso dell'evento; 1440 vale la mezzanotte del giorno dopo. */
+export function instantAtMinute(day: LocalDate, min: number, tz: string): Date {
+  return min >= 24 * 60 ? atLocalTime(addDays(day, 1), "00:00", tz) : atLocalTime(day, minutesToTime(min), tz);
+}
+
 /**
  * Fascia proposta per un elemento creato col doppio clic sulla griglia oraria:
  * `offsetMin` sono i minuti dall'inizio della griglia (`startHour`). Inizio arrotondato alla mezz'ora, durata un'ora.
