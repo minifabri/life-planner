@@ -131,6 +131,32 @@ export type Workout = {
  */
 export type EventKind = "event" | "shipment" | "birthday" | "appointment" | "travel" | "stay" | "ticket" | "reservation" | "deadline";
 
+/** Campi di un evento esterno che si possono cambiare nell'app (D78). */
+export type OverrideField = "title" | "notes" | "location" | "time" | "area" | "attention";
+
+/** Riga di `event_overrides`: solo i campi in `changed` contano, gli altri sono ignorati anche se pieni. */
+export type EventOverride = {
+  id: string;
+  event_id: string;
+  changed: OverrideField[];
+  title: string | null;
+  notes: string | null;
+  location: string | null;
+  start_at: string | null;
+  end_at: string | null;
+  area_id: string | null;
+  attention: Attention | null;
+  base_etag: string | null;
+};
+
+/** Il segno che un evento è stato modificato nell'app: com'era in origine e se la fonte è cambiata dopo. */
+export type AppliedOverride = {
+  changed: OverrideField[];
+  original: Pick<EventRow, "title" | "notes" | "location" | "start_at" | "end_at" | "area_id" | "attention">;
+  /** L'evento originale è cambiato dopo la modifica: l'app chiede cosa tenere (D70). */
+  stale: boolean;
+};
+
 export type EventRow = {
   id: string;
   /** Chi l'ha creato. Manca solo sulle righe create offline e non ancora inviate (che sono mie). */
@@ -162,6 +188,8 @@ export type EventRow = {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Modifiche locali applicate a un evento di Google o iCloud (D78). */
+  override?: AppliedOverride | null;
 } & ShareInfo;
 
 export type EventException = {

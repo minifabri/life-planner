@@ -6,6 +6,7 @@ import { LockSheet } from "@/components/log/lock-sheet";
 import { PushOffer } from "@/components/pwa/push-offer";
 import { Button, Field, Segmented, inputClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
+import { ExternalEventSheet } from "@/components/today/external-event-sheet";
 import { LessonSheet } from "@/components/today/lesson-sheet";
 import { SharePanel } from "@/components/sharing/share-panel";
 import { SharedEventSheet } from "@/components/sharing/shared-event-sheet";
@@ -42,6 +43,7 @@ import {
 } from "@/lib/dates/local";
 import { localDateString } from "@/lib/dates/today";
 import type { Occurrence } from "@/lib/events/day";
+import { canOverride } from "@/lib/events/overrides";
 import { birthdayRule, displayTitle, kindFromTitle, KIND_LABEL } from "@/lib/events/kind";
 import {
   DAY_FULL,
@@ -406,6 +408,8 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
   if (occurrence && event?.source === "imayoga") {
     return <LessonSheet occurrence={occurrence} today={today} onClose={onClose} />;
   }
+
+  if (readOnly && event && canOverride(event)) return <ExternalEventSheet event={event} onClose={onClose} />;
 
   if (readOnly && event) {
     return (
