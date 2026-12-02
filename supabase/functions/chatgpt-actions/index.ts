@@ -13,6 +13,7 @@ import {
   localDateString,
   looksLikeToken,
   openApiSpec,
+  overrideIdsMovedInto,
   parseEventInput,
   parseRange,
   parseTaskInput,
@@ -117,12 +118,21 @@ async function agenda({ db, owner, tz, today }: Ctx, params: URLSearchParams): P
       )
       .limit(2000),
   );
+  // Modifiche locali agli eventi di Google e iCloud (D78): solo le mie. Un evento spostato dentro il periodo si legge anche se
+  // la sua data originale è fuori.
+  const overrides = check(
+    await db.from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at").eq("owner_id", owner),
+  );
+  const moved = overrideIdsMovedInto(overrides, new Set(events.map((ev) => ev.id)), s, e);
+  if (moved.length) {
+    events.push(...check(await db.from("events").select(EVENT_COLUMNS).eq("owner_id", owner).eq("is_private", false).is("deleted_at", null).in("id", moved)));
+  }
   const recurring = events.filter((ev) => ev.rrule).map((ev) => ev.id);
   const exceptions = recurring.length
     ? check(await db.from("event_exceptions").select("id, event_id, original_start, cancelled, new_start_at, new_end_at").eq("owner_id", owner).in("event_id", recurring))
     : [];
 
-  return json(buildAgenda(range.value, today, tz, allTasks, events, exceptions));
+  return json(buildAgenda(range.value, today, tz, allTasks, events, exceptions, overrides));
 }
 
 async function lists({ db, owner }: Ctx): Promise<Response> {

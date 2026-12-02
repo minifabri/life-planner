@@ -213,6 +213,14 @@ function applyOverrides(events, overrides) {
     };
   });
 }
+function overrideIdsMovedInto(overrides, have, from, until) {
+  const [start, end] = [new Date(from).getTime(), new Date(until).getTime()];
+  return overrides.filter((o) => {
+    if (have.has(o.event_id) || !o.changed.includes("time") || !o.start_at) return false;
+    const at = new Date(o.start_at).getTime();
+    return at >= start && at < end;
+  }).map((o) => o.event_id);
+}
 
 // lib/private/items.ts
 var PRIVATE_TASK_TITLE = "Attivit\xE0 riservata";
@@ -604,5 +612,6 @@ function planReminders(input, from, to) {
 export {
   afterQuietHours,
   inQuietHours,
+  overrideIdsMovedInto,
   planReminders
 };

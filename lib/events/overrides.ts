@@ -137,3 +137,19 @@ export function retimedOverrideRow(event: EventRow, startAt: string, endAt: stri
   const original = event.override?.original ?? editsOf(event);
   return overrideRow(original, { ...editsOf(event), start_at: startAt, end_at: endAt }, canOverrideTime(event));
 }
+
+/**
+ * Gli eventi si leggono per la data originale: uno spostato dalla modifica locale (D78) in una finestra che non tocca
+ * la sua data originale non verrebbe letto. Questi sono gli id da aggiungere: la modifica porta l'inizio dentro
+ * [from, until) e l'evento non c'è già.
+ */
+export function overrideIdsMovedInto(overrides: EventOverride[], have: Set<string>, from: string | Date, until: string | Date): string[] {
+  const [start, end] = [new Date(from).getTime(), new Date(until).getTime()];
+  return overrides
+    .filter((o) => {
+      if (have.has(o.event_id) || !o.changed.includes("time") || !o.start_at) return false;
+      const at = new Date(o.start_at).getTime();
+      return at >= start && at < end;
+    })
+    .map((o) => o.event_id);
+}

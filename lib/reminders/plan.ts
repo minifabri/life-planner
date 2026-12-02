@@ -2,6 +2,8 @@ import { addDays, atLocalTime, localTimeString, relativeDay, trimTime, type Loca
 import { localDateString } from "../dates/today";
 import { eventsForDay } from "../events/day";
 import { applyOverrides } from "../events/overrides";
+
+export { overrideIdsMovedInto } from "../events/overrides";
 import type { Attention, EventException, EventOverride, EventRow, Medicine, MedicineDose, NotificationPrefs, Profile, Task } from "../supabase/types";
 import { PRIVATE_EVENT_TITLE, PRIVATE_TASK_TITLE, neutralized } from "../private/items";
 import { groupTasks } from "../tasks/classify";

@@ -5,8 +5,9 @@ import { DEFAULT_TZ } from "../dates/today";
 import { eventsForDay } from "../events/day";
 import { withoutIcloudDuplicates } from "../events/duplicates";
 import { displayTitle, kindFromTitle } from "../events/kind";
+import { applyOverrides } from "../events/overrides";
 import { normalizeName, parseEntry } from "../shopping/entry";
-import type { Attention, EventException, EventRow, EventKind, Task } from "../supabase/types";
+import type { Attention, EventException, EventOverride, EventRow, EventKind, Task } from "../supabase/types";
 import { classifyTask } from "../tasks/classify";
 import { formatPrice, parsePrice } from "../wishlist/price";
 
@@ -367,8 +368,10 @@ export function buildAgenda(
   tasks: AgendaTask[],
   events: EventRow[],
   exceptions: EventException[],
+  /** Modifiche locali agli eventi di Google e iCloud (D78): l'agenda mostra titolo, luogo e orario modificati. */
+  overrides: EventOverride[] = [],
 ): Agenda {
-  const visible = withoutIcloudDuplicates(events.filter((e) => !e.is_private && !e.deleted_at));
+  const visible = applyOverrides(withoutIcloudDuplicates(events.filter((e) => !e.is_private && !e.deleted_at)), overrides);
   const days: AgendaDay[] = [];
   for (let day = range.from; day <= range.to; day = addDays(day, 1)) {
     const dayEvents = eventsForDay(visible, exceptions, day, tz).map(

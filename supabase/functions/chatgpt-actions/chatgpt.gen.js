@@ -379,6 +379,65 @@ var MODE_RULES = [
 ];
 var ROUTE_NOISE = words([...PLANE, ...TRAIN, ...BUS, ...SHIP, "da", "a", "per", "from", "to", "andata", "ritorno", "partenza", "arrivo"]);
 
+// lib/events/overrides.ts
+function canOverride(event) {
+  return (event.source === "gcal" || event.source === "icloud") && !event.foreign;
+}
+function canOverrideTime(event) {
+  return !event.rrule && !event.all_day && !!event.start_at;
+}
+function sourceEtag(event) {
+  return event.gcal_etag ?? event.icloud_etag ?? null;
+}
+function fieldsOf(event) {
+  return {
+    title: event.title,
+    notes: event.notes,
+    location: event.location,
+    start_at: event.start_at,
+    end_at: event.end_at,
+    area_id: event.area_id,
+    attention: event.attention
+  };
+}
+function applyOverrides(events, overrides) {
+  if (overrides.length === 0) return events;
+  const byEvent = new Map(overrides.map((o) => [o.event_id, o]));
+  return events.map((event) => {
+    const o = byEvent.get(event.id);
+    if (!o || !canOverride(event) || o.changed.length === 0) return event;
+    const has = (f) => o.changed.includes(f);
+    const withTime = has("time") && canOverrideTime(event) && !!o.start_at;
+    const etag = sourceEtag(event);
+    const applied = {
+      changed: o.changed.filter((f) => f !== "time" || withTime),
+      original: fieldsOf(event),
+      stale: !!o.base_etag && !!etag && o.base_etag !== etag
+    };
+    return {
+      ...event,
+      title: has("title") && o.title ? o.title : event.title,
+      notes: has("notes") ? o.notes || null : event.notes,
+      location: has("location") ? o.location || null : event.location,
+      start_at: withTime ? o.start_at : event.start_at,
+      end_at: withTime ? o.end_at : event.end_at,
+      area_id: has("area") ? o.area_id : event.area_id,
+      attention: has("attention") && o.attention ? o.attention : event.attention,
+      override: applied,
+      // L'ultima modifica è la più recente tra l'evento e la modifica locale.
+      updated_at: o.updated_at && o.updated_at > event.updated_at ? o.updated_at : event.updated_at
+    };
+  });
+}
+function overrideIdsMovedInto(overrides, have, from, until) {
+  const [start, end] = [new Date(from).getTime(), new Date(until).getTime()];
+  return overrides.filter((o) => {
+    if (have.has(o.event_id) || !o.changed.includes("time") || !o.start_at) return false;
+    const at = new Date(o.start_at).getTime();
+    return at >= start && at < end;
+  }).map((o) => o.event_id);
+}
+
 // lib/shopping/entry.ts
 function normalizeName(name) {
   return name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -697,8 +756,8 @@ function taskOut(task, withDue = false) {
   if (task.notes) out.notes = task.notes.slice(0, 300);
   return out;
 }
-function buildAgenda(range, today, tz, tasks, events, exceptions) {
-  const visible = withoutIcloudDuplicates(events.filter((e) => !e.is_private && !e.deleted_at));
+function buildAgenda(range, today, tz, tasks, events, exceptions, overrides = []) {
+  const visible = applyOverrides(withoutIcloudDuplicates(events.filter((e) => !e.is_private && !e.deleted_at)), overrides);
   const days = [];
   for (let day = range.from; day <= range.to; day = addDays(day, 1)) {
     const dayEvents = eventsForDay(visible, exceptions, day, tz).map(
@@ -1029,6 +1088,7 @@ export {
   localDateString,
   looksLikeToken,
   openApiSpec,
+  overrideIdsMovedInto,
   parseEventInput,
   parseRange,
   parseTaskInput,

@@ -1,7 +1,7 @@
 import { addDays, startOfLocalDay, type LocalDate } from "../dates/local";
 import { localDateString } from "../dates/today";
 import { withoutIcloudDuplicates } from "../events/duplicates";
-import { applyOverrides, sourceEtag, type overrideRow } from "../events/overrides";
+import { applyOverrides, overrideIdsMovedInto, sourceEtag, type overrideRow } from "../events/overrides";
 import { deterministicId, uuidv7 } from "../ids";
 import { toEventInput, toExceptionInputs, toTaskInput, type ImportItem } from "../import/ics";
 import { datesToMaterialize, nextAfterCompletion } from "../recurrence/expand";
@@ -69,16 +69,22 @@ export type { DayEvents };
 
 /** Eventi che possono toccare i giorni da `day` a `to`: quelli vicini, quelli di tutto il giorno recenti e tutte le serie. */
 export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = day): Promise<DayEvents> {
-  const [rows, shares, me] = await Promise.all([
+  const [rows, shares, me, overrides] = await Promise.all([
     eventsFilter(getSupabase().from("events").select("*"), day, tz, to).eq("is_private", false),
     currentShares(),
     currentUserId(),
+    fetchOverrides(),
   ]);
+  // Un evento esterno spostato nell'app dentro questa finestra si legge anche se la sua data originale è fuori (D78).
+  const own = check(rows) as EventRow[];
+  const { from, until } = eventsWindow(day, tz, to);
+  const moved = overrideIdsMovedInto(overrides, new Set(own.map((e) => e.id)), from, until);
+  const extra = moved.length ? (check(await getSupabase().from("events").select("*").in("id", moved).is("deleted_at", null).eq("is_private", false)) as EventRow[]) : [];
   // Gli eventi condivisi da amici arrivano con la RLS (D77): prendono l'area e l'attenzione scelte da chi li riceve.
-  const events = applyShares(check(rows) as EventRow[], shares, "event", me);
+  const events = applyShares([...own, ...extra], shares, "event", me);
   const data = await withPendingEvents({ events, exceptions: await fetchExceptions(events) }, day, tz, to);
   // Lo stesso evento su Google e su iCloud si mostra una volta sola, quello di Google (D73); poi le modifiche locali (D78).
-  return { ...data, events: applyOverrides(withoutIcloudDuplicates(data.events), await fetchOverrides()) };
+  return { ...data, events: applyOverrides(withoutIcloudDuplicates(data.events), overrides) };
 }
 
 /** Le modifiche locali agli eventi di altri calendari (D78): poche, quindi tutte insieme. */
@@ -104,10 +110,14 @@ export async function keepOverride(event: Pick<EventRow, "id" | "gcal_etag" | "i
   check(await getSupabase().from("event_overrides").update({ base_etag: sourceEtag(event) }).eq("event_id", event.id).select("id"));
 }
 
+/** La finestra degli eventi con orario che una vista legge: da una settimana prima al giorno dopo la fine. */
+export function eventsWindow(day: LocalDate, tz: string, to: LocalDate): { from: string; until: string } {
+  return { from: startOfLocalDay(addDays(day, -7), tz).toISOString(), until: startOfLocalDay(addDays(to, 1), tz).toISOString() };
+}
+
 /** Filtro comune agli eventi pubblici e riservati di una vista: quelli vicini, quelli di tutto il giorno recenti e tutte le serie. */
 export function eventsFilter<Q extends { is: (c: string, v: null) => Q; or: (f: string) => Q }>(query: Q, day: LocalDate, tz: string, to: LocalDate): Q {
-  const from = startOfLocalDay(addDays(day, -7), tz).toISOString();
-  const until = startOfLocalDay(addDays(to, 1), tz).toISOString();
+  const { from, until } = eventsWindow(day, tz, to);
   return query
     .is("deleted_at", null)
     .or(`rrule.not.is.null,and(start_at.gte."${from}",start_at.lt."${until}"),and(all_day.is.true,start_date.lte.${to},start_date.gte.${addDays(day, -60)})`);

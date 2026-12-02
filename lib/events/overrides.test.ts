@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventOverride, EventRow } from "../supabase/types";
-import { applyOverrides, canOverride, canOverrideTime, currentOverrideRow, overrideRow, retimedOverrideRow } from "./overrides";
+import { applyOverrides, canOverride, canOverrideTime, currentOverrideRow, overrideIdsMovedInto, overrideRow, retimedOverrideRow } from "./overrides";
 
 function event(over: Partial<EventRow> = {}): EventRow {
   return {
@@ -135,5 +135,21 @@ describe("spostare e ridimensionare un evento esterno", () => {
     const [edited] = applyOverrides([event()], [override({ changed: ["time"], start_at: "2026-12-03T10:30:00.000Z", end_at: "2026-12-03T11:30:00.000Z" })]);
     expect(currentOverrideRow(edited)).toMatchObject({ changed: ["time"], start_at: "2026-12-03T10:30:00.000Z" });
     expect(currentOverrideRow(event())).toBeNull();
+  });
+});
+
+describe("eventi spostati dentro una finestra che non tocca la data originale", () => {
+  const moved = (event_id: string, start_at: string | null, changed: EventOverride["changed"] = ["time"]) => override({ id: `o-${event_id}`, event_id, changed, start_at });
+  const from = "2026-12-01T00:00:00.000Z";
+  const until = "2026-12-08T00:00:00.000Z";
+
+  it("aggiunge gli eventi la cui modifica porta l'inizio nella finestra", () => {
+    const list = [moved("a", "2026-12-04T08:00:00+00:00"), moved("b", "2026-12-20T08:00:00+00:00"), moved("c", "2026-12-08T00:00:00.000Z")];
+    expect(overrideIdsMovedInto(list, new Set(), from, until)).toEqual(["a"]);
+  });
+
+  it("salta quelli già letti e le modifiche senza orario", () => {
+    const list = [moved("a", "2026-12-04T08:00:00Z"), moved("b", "2026-12-04T08:00:00Z", ["title"]), moved("c", null)];
+    expect(overrideIdsMovedInto(list, new Set(["a"]), from, until)).toEqual([]);
   });
 });

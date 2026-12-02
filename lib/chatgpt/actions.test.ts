@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EventRow } from "../supabase/types";
+import type { EventOverride, EventRow } from "../supabase/types";
 import {
   addedMessage,
   buildAgenda,
@@ -230,6 +230,19 @@ describe("buildAgenda", () => {
     ]);
     expect(agenda.days[0].tasks.map((t) => t.title)).toEqual(["Spesa"]);
     expect(agenda.days[1].tasks).toEqual([{ title: "Yoga", time: "09:00", done: false, attention: "low" }]);
+  });
+
+  it("mostra gli eventi di Google con le modifiche locali: titolo, luogo e orario (D78)", () => {
+    const google = event({ id: "g1", title: "Call con cliente", location: "Meet", source: "gcal", gcal_etag: "v1", start_at: "2026-11-19T08:00:00Z", end_at: "2026-11-19T09:00:00Z" });
+    const override: EventOverride = {
+      id: "o1", event_id: "g1", changed: ["title", "location", "time"], title: "Riunione strategica", notes: null, location: "Sala 4",
+      start_at: "2026-11-20T13:30:00Z", end_at: "2026-11-20T14:30:00Z", area_id: null, attention: null, base_etag: "v1",
+    };
+    const agenda = buildAgenda(range, TODAY, TZ, [], [google], [], [override]);
+    expect(agenda.days[0].events).toEqual([]);
+    expect(agenda.days[1].events).toEqual([{ title: "Riunione strategica", all_day: false, start: "14:30", end: "15:30", location: "Sala 4", kind: "event" }]);
+    // Senza modifiche l'evento resta com'era.
+    expect(buildAgenda(range, TODAY, TZ, [], [google], []).days[0].events.map((e) => e.title)).toEqual(["Call con cliente"]);
   });
 
   it("riporta le rimaste indietro e quelle nel periodo solo se il periodo comprende oggi", () => {
