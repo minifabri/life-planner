@@ -16,7 +16,7 @@ export type Occurrence = {
   startTime: string | null;
   endTime: string | null;
   durationMin: number | null;
-  /** Id dell'eccezione che ha spostato l'occorrenza; `occ:…` è uno spostamento fatto nell'app (D78). */
+  /** Id dell'eccezione che ha spostato l'occorrenza; `occ:…` è uno spostamento fatto nell'app (D81). */
   exceptionId?: string | null;
 };
 

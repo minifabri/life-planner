@@ -131,7 +131,7 @@ export type Workout = {
  */
 export type EventKind = "event" | "shipment" | "birthday" | "appointment" | "travel" | "stay" | "ticket" | "reservation" | "deadline";
 
-/** Campi di un evento esterno che si possono cambiare nell'app (D78). */
+/** Campi di un evento esterno che si possono cambiare nell'app (D81). */
 export type OverrideField = "title" | "notes" | "location" | "time" | "area" | "attention";
 
 /** Riga di `event_overrides`: solo i campi in `changed` contano, gli altri sono ignorati anche se pieni. */
@@ -190,11 +190,11 @@ export type EventRow = {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
-  /** Modifiche locali applicate a un evento di Google o iCloud (D78). */
+  /** Modifiche locali applicate a un evento di Google o iCloud (D81). */
   override?: AppliedOverride | null;
 } & ShareInfo;
 
-/** Spostamento di una singola occorrenza di una serie di Google o iCloud, fatto nell'app (D78). */
+/** Spostamento di una singola occorrenza di una serie di Google o iCloud, fatto nell'app (D81). */
 export type OccurrenceOverride = {
   id: string;
   event_id: string;
@@ -250,9 +250,9 @@ export type LogCategory = {
 
 export type List = {
   id: string;
-  kind: "shopping" | "wishlist";
+  kind: "shopping" | "wishlist" | "movies";
   name: string;
-  /** Sottolista della Spesa (D77): la Spesa principale a cui appartiene. */
+  /** Sottolista della Spesa o dei Film (D77, D78): la lista principale a cui appartiene. */
   parent_id?: string | null;
   /** Chi la possiede: con le sottoliste condivise può essere un amico. */
   owner_id?: string;
@@ -586,4 +586,42 @@ export type Template = {
   id: string;
   name: string;
   items: TemplateItem[];
+};
+
+export type MovieStatus = "to_watch" | "watched";
+
+/** Un film in una lista (D78). Senza `tmdb_id` è stato scritto a mano. */
+export type Movie = {
+  id: string;
+  /** Di chi possiede la lista. Manca solo sulle righe create offline e non ancora inviate. */
+  owner_id?: string;
+  /** Chi l'ha aggiunto: in una lista condivisa può essere un amico. */
+  created_by?: string | null;
+  /** Chi l'ha segnato come visto. */
+  watched_by?: string | null;
+  list_id: string;
+  tmdb_id: number | null;
+  title: string;
+  original_title: string | null;
+  year: number | null;
+  /** Percorso della locandina su TMDB, per esempio "/abc.jpg". */
+  poster_path: string | null;
+  overview: string | null;
+  runtime_min: number | null;
+  genres: string[];
+  status: MovieStatus;
+  /** Giorno in cui è stato visto (YYYY-MM-DD), solo se `status = "watched"`. */
+  watched_at: string | null;
+  /** La «Serata film» in calendario. */
+  event_id: string | null;
+  /** Da vedere al cinema (D79). */
+  cinema: boolean;
+  /** Entro quando vederlo (YYYY-MM-DD); null = nessuna scadenza. */
+  cinema_until: string | null;
+  /** La scadenza è una stima (uscita + 5 settimane), non scelta a mano. */
+  cinema_estimate: boolean;
+  /** Uscita in sala da TMDB (YYYY-MM-DD). */
+  release_date: string | null;
+  created_at: string;
+  updated_at: string;
 };

@@ -27,7 +27,7 @@ function fieldsOf(e: EventRow): OverridableFields {
 }
 
 /**
- * Un evento di Google o iCloud (D78): si legge com'è, e si può modificare nell'app (titolo, descrizione, luogo, orario, area,
+ * Un evento di Google o iCloud (D81): si legge com'è, e si può modificare nell'app (titolo, descrizione, luogo, orario, area,
  * attenzione) senza toccare l'originale: la modifica sta a parte, resta anche dopo la sync e si toglie con "Ripristina originale".
  * La modifica vale solo nell'app: su Google o nel Calendario dell'iPhone l'evento resta com'è.
  */
@@ -52,7 +52,7 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
   const editable = canOverride(event);
   const timeEditable = canOverrideTime(event);
   const override = event.override ?? null;
-  // Una serie si sposta occorrenza per occorrenza (D78): lo spostamento resta nell'app e vale solo per quella.
+  // Una serie si sposta occorrenza per occorrenza (D81): lo spostamento resta nell'app e vale solo per quella.
   const occ = canOverrideOccurrences(event) && occurrence?.start ? occurrence : null;
   const occMoved = !!occ?.exceptionId?.startsWith("occ:");
   const durationMs = event.start_at && event.end_at ? new Date(event.end_at).getTime() - new Date(event.start_at).getTime() : 0;

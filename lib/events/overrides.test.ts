@@ -166,7 +166,7 @@ describe("eventi spostati dentro una finestra che non tocca la data originale", 
   });
 });
 
-describe("spostamento di una singola occorrenza (D78)", () => {
+describe("spostamento di una singola occorrenza (D81)", () => {
   const occ = (patch: Partial<OccurrenceOverride> = {}): OccurrenceOverride => ({
     id: "x1", event_id: "e1", original_start: "2026-12-07T09:00:00.000Z", new_start_at: "2026-12-09T13:00:00.000Z", new_end_at: "2026-12-09T14:00:00.000Z", base_etag: "v1", updated_at: "2026-12-03T08:00:00Z", ...patch,
   });

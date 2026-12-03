@@ -62,6 +62,7 @@ export default function SettingsPage() {
       <GuideSection />
       <DaySection />
       <WeatherSection />
+      <MoviesCreditsSection />
       <NotificationsSection />
       <LockSection />
       <CalendarsSection />
@@ -245,6 +246,18 @@ function DaySection() {
 }
 
 /* ---------------- Meteo ---------------- */
+/** Crediti obbligatori per i dati dei film (D81): TMDB e, per dove vederli, JustWatch. */
+function MoviesCreditsSection() {
+  return (
+    <Section
+      title="Film"
+      note="Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB. I dati su dove vedere un film in Italia sono di JustWatch. TMDB riceve solo il titolo che cerchi o il numero del film, mai i tuoi dati."
+    >
+      <Row label="Dati dei film" value="TMDB" />
+    </Section>
+  );
+}
+
 function WeatherSection() {
   const profile = useProfile();
   const place = useWeatherPlace();

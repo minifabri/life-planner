@@ -85,7 +85,7 @@ export default function WeekPage() {
     const start_at = instantAtMinute(to.day, to.startMin, e.tz).toISOString();
     // Un evento senza fine resta senza fine finché non lo si allunga.
     const end_at = e.end_at || mode === "resize" ? instantAtMinute(to.day, to.endMin, e.tz).toISOString() : null;
-    // Serie di Google o iCloud: si sposta solo questa occorrenza, nell'app (D78).
+    // Serie di Google o iCloud: si sposta solo questa occorrenza, nell'app (D81).
     if (e.rrule) {
       if (cal.offline) {
         toast({ message: "Per spostare un evento di un altro calendario serve la connessione.", tone: "warn" });
@@ -113,7 +113,7 @@ export default function WeekPage() {
       void cal.moveEvent(e, { start_at, end_at }).then(() => done(e.title, () => void cal.moveEvent({ ...e, start_at, end_at }, previous)));
       return;
     }
-    // Eventi di Google e iCloud: la modifica resta nell'app, l'originale non cambia (D78).
+    // Eventi di Google e iCloud: la modifica resta nell'app, l'originale non cambia (D81).
     if (cal.offline) {
       toast({ message: "Per spostare un evento di un altro calendario serve la connessione.", tone: "warn" });
       return;

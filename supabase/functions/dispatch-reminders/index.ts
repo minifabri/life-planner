@@ -190,7 +190,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     .or(`rrule.not.is.null,${near},${allDay}`);
   if (eventsError) throw new Error(eventsError.message);
 
-  // Modifiche locali agli eventi di Google e iCloud (D78): solo le mie. Un evento spostato dentro la finestra si legge anche se
+  // Modifiche locali agli eventi di Google e iCloud (D81): solo le mie. Un evento spostato dentro la finestra si legge anche se
   // la sua data originale è fuori, altrimenti non avviserebbe.
   const { data: overrides, error: overridesError } = await db
     .from("event_overrides")
@@ -253,7 +253,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   }
   const events = [...(ownEvents ?? []), ...movedEvents, ...sharedEvents];
 
-  // Spostamenti delle singole occorrenze delle serie di Google e iCloud (D78): solo i miei.
+  // Spostamenti delle singole occorrenze delle serie di Google e iCloud (D81): solo i miei.
   const { data: occurrenceOverrides, error: occurrenceError } = await db
     .from("event_occurrence_overrides")
     .select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at")
@@ -384,9 +384,18 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     }
   }
 
+  // Film al cinema (D79): solo di chi possiede la lista, ancora da vedere.
+  const { data: movies, error: moviesError } = await db
+    .from("movies")
+    .select("id, title, cinema, status, cinema_until, release_date")
+    .eq("owner_id", owner)
+    .eq("cinema", true)
+    .eq("status", "to_watch");
+  if (moviesError) throw new Error(moviesError.message);
+
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, overrides: overrides ?? [], occurrenceOverrides: occurrenceOverrides ?? [], medicines: medicines ?? [], doses, friends, shares },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, overrides: overrides ?? [], occurrenceOverrides: occurrenceOverrides ?? [], medicines: medicines ?? [], doses, friends, shares, movies: movies ?? [] },
     from,
     to,
   );

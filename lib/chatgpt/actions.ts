@@ -368,9 +368,9 @@ export function buildAgenda(
   tasks: AgendaTask[],
   events: EventRow[],
   exceptions: EventException[],
-  /** Modifiche locali agli eventi di Google e iCloud (D78): l'agenda mostra titolo, luogo e orario modificati. */
+  /** Modifiche locali agli eventi di Google e iCloud (D81): l'agenda mostra titolo, luogo e orario modificati. */
   overrides: EventOverride[] = [],
-  /** Spostamenti delle singole occorrenze delle serie esterne (D78). */
+  /** Spostamenti delle singole occorrenze delle serie esterne (D81). */
   occurrenceOverrides: OccurrenceOverride[] = [],
 ): Agenda {
   const visible = applyOverrides(withoutIcloudDuplicates(events.filter((e) => !e.is_private && !e.deleted_at)), overrides);

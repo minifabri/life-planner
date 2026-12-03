@@ -295,7 +295,7 @@ describe("eventi", () => {
   });
 });
 
-describe("eventi con modifiche locali (D78)", () => {
+describe("eventi con modifiche locali (D81)", () => {
   const google = (patch: Partial<EventRow> = {}) => event({ source: "gcal", gcal_calendar_id: "c", gcal_event_id: "g", gcal_etag: "v1", ...patch });
   const override = (patch: Partial<EventOverride>): EventOverride => ({
     id: "o1", event_id: "e1", changed: [], title: null, notes: null, location: null, start_at: null, end_at: null, area_id: null, attention: null, base_etag: "v1", updated_at: "2026-10-02T08:00:00Z", ...patch,
@@ -324,7 +324,7 @@ describe("eventi con modifiche locali (D78)", () => {
     expect(plan({ events: [google()], overrides: [o] }, at("2026-10-12", "09:30"), at("2026-10-12", "23:59"))).toEqual([]);
   });
 
-  it("una sola occorrenza di una serie spostata nell'app avvisa al nuovo orario, le altre no (D78)", () => {
+  it("una sola occorrenza di una serie spostata nell'app avvisa al nuovo orario, le altre no (D81)", () => {
     // Serie settimanale del lunedì alle 15:00; l'occorrenza del 19 ottobre passa a mercoledì 21 alle 17:30.
     const series = google({ rrule: "FREQ=WEEKLY;BYDAY=MO", start_at: at("2026-10-12", "15:00").toISOString(), end_at: at("2026-10-12", "16:00").toISOString() });
     const moved: OccurrenceOverride = {

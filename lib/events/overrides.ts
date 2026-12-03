@@ -1,7 +1,7 @@
 import type { Attention, AppliedOverride, EventException, EventOverride, EventRow, OccurrenceOverride, OverrideField } from "../supabase/types";
 
 /**
- * Modifiche locali agli eventi di altri calendari (D78). La sync riscrive Google e iCloud: la modifica sta in una riga
+ * Modifiche locali agli eventi di altri calendari (D81). La sync riscrive Google e iCloud: la modifica sta in una riga
  * a parte (`event_overrides`) e si applica in lettura, sullo stesso id dell'evento. L'originale non si tocca mai.
  */
 
@@ -139,7 +139,7 @@ export function retimedOverrideRow(event: EventRow, startAt: string, endAt: stri
 }
 
 /**
- * Gli eventi si leggono per la data originale: uno spostato dalla modifica locale (D78) in una finestra che non tocca
+ * Gli eventi si leggono per la data originale: uno spostato dalla modifica locale (D81) in una finestra che non tocca
  * la sua data originale non verrebbe letto. Questi sono gli id da aggiungere: la modifica porta l'inizio dentro
  * [from, until) e l'evento non c'è già.
  */
@@ -162,7 +162,7 @@ export function canOverrideOccurrences(event: Pick<EventRow, "source" | "foreign
 const sameInstant = (a: string | Date, b: string | Date) => new Date(a).getTime() === new Date(b).getTime();
 
 /**
- * Le eccezioni della serie con gli spostamenti fatti nell'app (D78): uno spostamento prende il posto dell'eccezione
+ * Le eccezioni della serie con gli spostamenti fatti nell'app (D81): uno spostamento prende il posto dell'eccezione
  * della fonte per la stessa occorrenza, così `eventsForDay` e tutto ciò che lo usa (viste, notifiche, GPT) lo vedono.
  */
 export function mergeOccurrenceOverrides(exceptions: EventException[], overrides: OccurrenceOverride[]): EventException[] {

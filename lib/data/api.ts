@@ -77,7 +77,7 @@ export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = da
     fetchOverrides(),
     fetchOccurrenceOverrides(),
   ]);
-  // Un evento esterno spostato nell'app dentro questa finestra si legge anche se la sua data originale è fuori (D78).
+  // Un evento esterno spostato nell'app dentro questa finestra si legge anche se la sua data originale è fuori (D81).
   const own = check(rows) as EventRow[];
   const { from, until } = eventsWindow(day, tz, to);
   const moved = overrideIdsMovedInto(overrides, new Set(own.map((e) => e.id)), from, until);
@@ -85,15 +85,15 @@ export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = da
   // Gli eventi condivisi da amici arrivano con la RLS (D77): prendono l'area e l'attenzione scelte da chi li riceve.
   const events = applyShares([...own, ...extra], shares, "event", me);
   const data = await withPendingEvents({ events, exceptions: await fetchExceptions(events) }, day, tz, to);
-  // Lo stesso evento su Google e su iCloud si mostra una volta sola, quello di Google (D73); poi le modifiche locali (D78).
+  // Lo stesso evento su Google e su iCloud si mostra una volta sola, quello di Google (D73); poi le modifiche locali (D81).
   return {
-    // Gli spostamenti delle singole occorrenze diventano eccezioni della serie (D78).
+    // Gli spostamenti delle singole occorrenze diventano eccezioni della serie (D81).
     exceptions: mergeOccurrenceOverrides(data.exceptions, occurrences),
     events: touchedByOccurrences(applyOverrides(withoutIcloudDuplicates(data.events), overrides), occurrences),
   };
 }
 
-/** Gli spostamenti delle singole occorrenze delle serie di Google e iCloud (D78): pochi, quindi tutti insieme. */
+/** Gli spostamenti delle singole occorrenze delle serie di Google e iCloud (D81): pochi, quindi tutti insieme. */
 export async function fetchOccurrenceOverrides(): Promise<OccurrenceOverride[]> {
   return check(
     await getSupabase().from("event_occurrence_overrides").select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at"),
@@ -129,7 +129,7 @@ export async function clearOccurrenceOverride(eventId: string, originalStart: Da
   check(await getSupabase().from("event_occurrence_overrides").delete().eq("event_id", eventId).eq("original_start", originalStart.toISOString()).select("id"));
 }
 
-/** Le modifiche locali agli eventi di altri calendari (D78): poche, quindi tutte insieme. */
+/** Le modifiche locali agli eventi di altri calendari (D81): poche, quindi tutte insieme. */
 export async function fetchOverrides(): Promise<EventOverride[]> {
   return check(
     await getSupabase().from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at"),

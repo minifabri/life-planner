@@ -1,4 +1,4 @@
--- Orario di una singola occorrenza di un evento ripetuto di Google o iCloud (D78, seguito).
+-- Orario di una singola occorrenza di un evento ripetuto di Google o iCloud (D81, seguito).
 --
 -- Le eccezioni delle serie (`event_exceptions`) le riscrive la sync a ogni cambiamento dell'evento, quindi lo spostamento
 -- di un'occorrenza sta in una tabella a parte, agganciata alla serie (stesso id, quindi sopravvive alla sync) e unita alle

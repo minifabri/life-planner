@@ -232,7 +232,7 @@ describe("buildAgenda", () => {
     expect(agenda.days[1].tasks).toEqual([{ title: "Yoga", time: "09:00", done: false, attention: "low" }]);
   });
 
-  it("mostra gli eventi di Google con le modifiche locali: titolo, luogo e orario (D78)", () => {
+  it("mostra gli eventi di Google con le modifiche locali: titolo, luogo e orario (D81)", () => {
     const google = event({ id: "g1", title: "Call con cliente", location: "Meet", source: "gcal", gcal_etag: "v1", start_at: "2026-11-19T08:00:00Z", end_at: "2026-11-19T09:00:00Z" });
     const override: EventOverride = {
       id: "o1", event_id: "g1", changed: ["title", "location", "time"], title: "Riunione strategica", notes: null, location: "Sala 4",
@@ -245,7 +245,7 @@ describe("buildAgenda", () => {
     expect(buildAgenda(range, TODAY, TZ, [], [google], []).days[0].events.map((e) => e.title)).toEqual(["Call con cliente"]);
   });
 
-  it("mostra l'occorrenza di una serie spostata nell'app al suo nuovo giorno e orario (D78)", () => {
+  it("mostra l'occorrenza di una serie spostata nell'app al suo nuovo giorno e orario (D81)", () => {
     // Serie del giovedì alle 10:00 (Roma); quella del 19 novembre passa a venerdì 20 alle 16:00.
     const series = event({ id: "s1", title: "Corso", source: "gcal", gcal_etag: "v1", rrule: "FREQ=WEEKLY;BYDAY=TH", start_at: "2026-11-12T09:00:00Z", end_at: "2026-11-12T10:00:00Z" });
     const moved: OccurrenceOverride = {

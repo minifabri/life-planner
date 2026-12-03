@@ -1,4 +1,4 @@
--- Ricerca: gli eventi di Google e iCloud si cercano con le modifiche locali applicate (D78, tabella `event_overrides`).
+-- Ricerca: gli eventi di Google e iCloud si cercano con le modifiche locali applicate (D81, tabella `event_overrides`).
 -- Il resto della funzione è quello di 20261016100000_meal_condiments.sql.
 create or replace function public.search_all(
   q text,
@@ -24,7 +24,7 @@ as $$
     from public.tasks t
     where t.deleted_at is null and t.status in ('open', 'done')
     union all
-    -- Gli eventi di Google e iCloud si cercano e si mostrano con le modifiche locali (D78): titolo, descrizione, luogo e orario.
+    -- Gli eventi di Google e iCloud si cercano e si mostrano con le modifiche locali (D81): titolo, descrizione, luogo e orario.
     select 'event', e.id, x.title, coalesce(nullif(x.location, ''), case when e.rrule is not null then 'si ripete' end),
            coalesce(e.start_date, (x.start_at at time zone e.tz)::date),
            case when e.all_day then null else (x.start_at at time zone e.tz)::time end, false, public.search_text(x.title, x.notes, x.location) as search_text

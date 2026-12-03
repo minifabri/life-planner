@@ -1,4 +1,4 @@
--- Modifiche locali agli eventi che arrivano da altri calendari (D78).
+-- Modifiche locali agli eventi che arrivano da altri calendari (D81).
 --
 -- Gli eventi di Google e iCloud si riscrivono a ogni sync, quindi non si modificano direttamente: la modifica sta
 -- in una riga a parte, agganciata all'evento (stesso id, quindi sopravvive alla sync) e applicata in lettura.
