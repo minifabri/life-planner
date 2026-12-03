@@ -7,6 +7,7 @@ import { PushOffer } from "@/components/pwa/push-offer";
 import { Button, Field, Segmented, inputClass } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
 import { ExternalEventSheet } from "@/components/today/external-event-sheet";
+import { OccurrenceMoveSheet, OccurrencePanel, seriesDurationMs } from "@/components/today/occurrence-move";
 import { LessonSheet } from "@/components/today/lesson-sheet";
 import { SharePanel } from "@/components/sharing/share-panel";
 import { SharedEventSheet } from "@/components/sharing/shared-event-sheet";
@@ -20,6 +21,8 @@ import {
   cancelOccurrence,
   createEvent,
   createTask,
+  moveOccurrence,
+  resetOccurrence,
   saveTask,
   stopRecurrence,
   updateEvent,
@@ -56,6 +59,7 @@ import {
 } from "@/lib/recurrence/rule";
 import { isUnlocked } from "@/lib/lock/session";
 import type { Attention, EventRow, Task } from "@/lib/supabase/types";
+import { canMoveOccurrence } from "@/lib/calendar/view";
 import { canConvertEvent, canConvertTask } from "@/lib/workouts/convert";
 
 /** Valori iniziali di un nuovo elemento, ad esempio quelli letti dal Quick Capture. */
@@ -232,6 +236,7 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [movingOccurrence, setMovingOccurrence] = useState(false);
   const areas = useAreas().data ?? [];
   const invalidate = useInvalidateDay();
   const toast = useToast();
@@ -282,6 +287,36 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
       setError("Non è stato possibile salvare. Riprova.");
       setBusy(false);
     }
+  }
+
+  // Di una serie creata nell'app si sposta una sola occorrenza (un'eccezione della serie): funziona anche senza rete.
+  const movableOccurrence = !!event && !!occurrence?.start && canMoveOccurrence(event) ? occurrence : null;
+  const occurrenceMoved = !!movableOccurrence?.exceptionId;
+
+  function saveOccurrence(newStart: Date, newEnd: Date | null) {
+    if (!event || !movableOccurrence?.start) return;
+    const original = movableOccurrence.originalStart;
+    const previous = occurrenceMoved ? { start: movableOccurrence.start, end: movableOccurrence.end } : null;
+    const backToOriginal = newStart.getTime() === original.getTime() && (newEnd ? newEnd.getTime() - newStart.getTime() === seriesDurationMs(event) : !event.end_at);
+    void run(async () => {
+      if (backToOriginal) await resetOccurrence(event, original);
+      else await moveOccurrence(event, original, newStart, newEnd);
+      toast({
+        message: backToOriginal ? "Occorrenza rimessa dov’era" : "Occorrenza spostata, solo questa",
+        actionLabel: "Annulla",
+        onAction: () => void (previous ? moveOccurrence(event, original, previous.start, previous.end) : resetOccurrence(event, original)).then(invalidate),
+      });
+    });
+  }
+
+  function restoreOccurrence() {
+    if (!event || !movableOccurrence?.start) return;
+    const original = movableOccurrence.originalStart;
+    const previous = { start: movableOccurrence.start, end: movableOccurrence.end };
+    void run(async () => {
+      await resetOccurrence(event, original);
+      toast({ message: "Occorrenza rimessa dov’era", actionLabel: "Annulla", onAction: () => void moveOccurrence(event, original, previous.start, previous.end).then(invalidate) });
+    });
   }
 
   function save() {
@@ -430,6 +465,21 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
     );
   }
 
+  if (movingOccurrence && movableOccurrence) {
+    return (
+      <OccurrenceMoveSheet
+        event={event!}
+        occurrence={movableOccurrence}
+        note="Cambia solo questa occorrenza: la serie e le altre occorrenze restano come sono."
+        busy={busy}
+        error={error}
+        onSubmit={saveOccurrence}
+        onCancel={() => setMovingOccurrence(false)}
+        onClose={onClose}
+      />
+    );
+  }
+
   const repeatOptions: { value: Repeat; label: string }[] = [
     { value: "none", label: "Non si ripete" },
     { value: "daily", label: "Ogni giorno" },
@@ -447,6 +497,10 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
           save();
         }}
       >
+        {movableOccurrence ? (
+          <OccurrencePanel event={event!} occurrence={movableOccurrence} moved={occurrenceMoved} busy={busy} onMove={() => setMovingOccurrence(true)} onRestore={restoreOccurrence} />
+        ) : null}
+
         {typeChoice}
 
         <Field label="Titolo" htmlFor="item-title">

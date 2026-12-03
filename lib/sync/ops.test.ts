@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EventRow, Task } from "../supabase/types";
+import type { EventException, EventRow, Task } from "../supabase/types";
 import { applyToDayEvents, applyToPantry, applyToRecurrences, applyToShopping, applyToTasks, applyToWorkouts, byId, classifyStatus, eventTouchesDay, type DayEvents, type Op } from "./ops";
 
 const AT = "2026-10-10T08:00:00.000Z";
@@ -245,5 +245,29 @@ describe("applyToWorkouts", () => {
     const moved = { ...applyToWorkouts([], insert("w1", "2026-10-14"), AT, "2026-10-12", "2026-10-18")[0], date: DAY };
     const op: Op = { kind: "update", table: "workouts", patch: { date: DAY }, where: byId("w1"), snapshot: moved };
     expect(applyToWorkouts([], op, AT, FROM, TO).map((w) => w.id)).toEqual(["w1"]);
+  });
+});
+
+describe("eccezioni delle serie con date scritte in modo diverso", () => {
+  const server: EventException = { id: "s1", event_id: "e1", original_start: "2026-12-03T17:00:00+00:00", cancelled: false, new_start_at: "2026-12-12T09:00:00+00:00", new_end_at: null };
+  const data: DayEvents = { events: [{ id: "e1" } as EventRow], exceptions: [server] };
+  const at = "2026-12-03T08:00:00.000Z";
+
+  it("togliere un'eccezione funziona anche se il client scrive l'istante con la Z", () => {
+    const op: Op = { kind: "delete", table: "event_exceptions", where: [["event_id", "eq", "e1"], ["original_start", "eq", "2026-12-03T17:00:00.000Z"]] };
+    expect(applyToDayEvents(data, op, at, "2026-12-12", "Europe/Rome").exceptions).toEqual([]);
+  });
+
+  it("un nuovo spostamento della stessa occorrenza prende il posto di quello letto dal server", () => {
+    const op: Op = {
+      kind: "insert",
+      table: "event_exceptions",
+      row: { id: "n1", event_id: "e1", original_start: "2026-12-03T17:00:00.000Z", cancelled: false, new_start_at: "2026-12-05T10:00:00.000Z", new_end_at: null },
+      onConflict: "event_id,original_start",
+      merge: true,
+    };
+    const out = applyToDayEvents(data, op, at, "2026-12-05", "Europe/Rome").exceptions;
+    expect(out).toHaveLength(1);
+    expect(out[0].new_start_at).toBe("2026-12-05T10:00:00.000Z");
   });
 });

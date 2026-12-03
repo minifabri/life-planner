@@ -46,16 +46,31 @@ export function byId(id: string): Filter[] {
   return [["id", "eq", id]];
 }
 
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/**
+ * Uguaglianza di due valori di una colonna. Due istanti sono uguali se indicano lo stesso momento, comunque siano scritti:
+ * il server restituisce "2026-12-03T09:00:00+00:00", il client scrive "2026-12-03T09:00:00.000Z".
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === "string" && typeof b === "string" && ISO_INSTANT.test(a) && ISO_INSTANT.test(b)) {
+    const [x, y] = [new Date(a).getTime(), new Date(b).getTime()];
+    return !Number.isNaN(x) && x === y;
+  }
+  return false;
+}
+
 function matches(row: Row, where: Filter[]): boolean {
   return where.every(([column, op, value]) => {
     const actual = row[column];
-    if (op === "eq") return actual === value;
+    if (op === "eq") return sameValue(actual, value);
     return actual !== null && actual !== undefined && (actual as string | number) > (value as string | number);
   });
 }
 
 function sameKey(a: Row, b: Row, onConflict = "id"): boolean {
-  return onConflict.split(",").every((column) => a[column] === b[column]);
+  return onConflict.split(",").every((column) => sameValue(a[column], b[column]));
 }
 
 /**
