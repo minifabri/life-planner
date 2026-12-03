@@ -6,17 +6,40 @@ import type { Discovered } from "./suggest";
  * e butta ciò che non quadra. Puro, senza rete.
  */
 
-export type SearchResult = Pick<MovieDraft, "title" | "original_title" | "year" | "poster_path" | "overview"> & { id: number };
+export type SearchResult = Pick<
+  MovieDraft,
+  "title" | "original_title" | "year" | "poster_path" | "overview"
+> & { id: number };
 
 export type Provider = { name: string; logo_path: string | null };
-export type Providers = { flatrate: Provider[]; rent: Provider[]; buy: Provider[]; link: string | null };
-export const NO_PROVIDERS: Providers = { flatrate: [], rent: [], buy: [], link: null };
+export type Providers = {
+  flatrate: Provider[];
+  rent: Provider[];
+  buy: Provider[];
+  link: string | null;
+};
+export const NO_PROVIDERS: Providers = {
+  flatrate: [],
+  rent: [],
+  buy: [],
+  link: null,
+};
 
-export type MovieInfo = { draft: MovieDraft; providers: Providers; inTheaters: boolean };
+export type MovieInfo = {
+  draft: MovieDraft;
+  providers: Providers;
+  inTheaters: boolean;
+};
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
-const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() ? v : null;
+const int = (v: unknown): number | null =>
+  typeof v === "number" && Number.isInteger(v) ? v : null;
+
+const dateOnly = (v: unknown): string | null =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 
 export function parseResults(value: unknown): SearchResult[] {
   if (!Array.isArray(value)) return [];
@@ -26,19 +49,39 @@ export function parseResults(value: unknown): SearchResult[] {
     const id = int(r.id);
     const title = str(r.title);
     if (id === null || id <= 0 || !title) continue;
-    out.push({ id, title, original_title: str(r.original_title), year: int(r.year), poster_path: str(r.poster_path), overview: str(r.overview) });
+    out.push({
+      id,
+      title,
+      original_title: str(r.original_title),
+      year: int(r.year),
+      poster_path: str(r.poster_path),
+      overview: str(r.overview),
+    });
   }
   return out;
 }
 
 /** Il film da aggiungere, anche solo con ciò che si sa dalla ricerca (durata e generi mancano). */
 export function draftFromResult(r: SearchResult): MovieDraft {
-  return { tmdb_id: r.id, title: r.title, original_title: r.original_title, year: r.year, poster_path: r.poster_path, overview: r.overview, runtime_min: null, genres: [] };
+  return {
+    tmdb_id: r.id,
+    title: r.title,
+    original_title: r.original_title,
+    year: r.year,
+    poster_path: r.poster_path,
+    overview: r.overview,
+    runtime_min: null,
+    genres: [],
+  };
 }
 
 function parseProviderList(value: unknown): Provider[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((p) => (isObject(p) && str(p.name) ? [{ name: p.name as string, logo_path: str(p.logo_path) }] : []));
+  return value.flatMap((p) =>
+    isObject(p) && str(p.name)
+      ? [{ name: p.name as string, logo_path: str(p.logo_path) }]
+      : [],
+  );
 }
 
 export function parseProviders(value: unknown): Providers {
@@ -69,7 +112,10 @@ export function parseInfo(reply: unknown): MovieInfo | null {
       poster_path: str(m.poster_path),
       overview: str(m.overview),
       runtime_min: runtime !== null && runtime > 0 ? runtime : null,
-      genres: Array.isArray(m.genres) ? m.genres.filter((g): g is string => typeof g === "string") : [],
+      genres: Array.isArray(m.genres)
+        ? m.genres.filter((g): g is string => typeof g === "string")
+        : [],
+      release_date: dateOnly(m.release_date),
     },
     providers: parseProviders(reply.providers),
     inTheaters: reply.in_theaters === true,
@@ -79,12 +125,22 @@ export function parseInfo(reply: unknown): MovieInfo | null {
 /** Un nome che unisce le piattaforme in abbonamento: «Netflix, Prime Video». */
 export function providerNames(list: readonly Provider[], max = 4): string {
   const names = [...new Set(list.map((p) => p.name))];
-  return names.length > max ? `${names.slice(0, max).join(", ")} e altre` : names.join(", ");
+  return names.length > max
+    ? `${names.slice(0, max).join(", ")} e altre`
+    : names.join(", ");
 }
 
 /** I film già in lista, per i suggerimenti: gli ultimi visti come punto di partenza, tutti da escludere. */
-export function suggestionSeeds(movies: readonly { tmdb_id: number | null; status: string; watched_at: string | null }[]): { seeds: number[]; exclude: number[] } {
-  const exclude = movies.flatMap((m) => (m.tmdb_id !== null ? [m.tmdb_id] : []));
+export function suggestionSeeds(
+  movies: readonly {
+    tmdb_id: number | null;
+    status: string;
+    watched_at: string | null;
+  }[],
+): { seeds: number[]; exclude: number[] } {
+  const exclude = movies.flatMap((m) =>
+    m.tmdb_id !== null ? [m.tmdb_id] : [],
+  );
   const seeds = movies
     .filter((m) => m.status === "watched" && m.tmdb_id !== null)
     .sort((a, b) => (b.watched_at ?? "").localeCompare(a.watched_at ?? ""))

@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { NO_PROVIDERS, draftFromResult, parseInfo, parseProviders, parseResults, providerNames, suggestionSeeds } from "./tmdb";
+import {
+  NO_PROVIDERS,
+  draftFromResult,
+  parseInfo,
+  parseProviders,
+  parseResults,
+  providerNames,
+  suggestionSeeds,
+} from "./tmdb";
 
 describe("risultati della ricerca", () => {
   it("tiene solo le righe valide", () => {
     const rows = parseResults([
-      { id: 1, title: "Dune", original_title: "Dune", year: 2021, poster_path: "/a.jpg", overview: "…" },
+      {
+        id: 1,
+        title: "Dune",
+        original_title: "Dune",
+        year: 2021,
+        poster_path: "/a.jpg",
+        overview: "…",
+      },
       { id: "2", title: "Id sbagliato" },
       { id: 3, title: "" },
       null,
@@ -16,13 +31,26 @@ describe("risultati della ricerca", () => {
   });
 
   it("crea la bozza da un risultato, senza durata né generi", () => {
-    expect(draftFromResult({ id: 7, title: "X", original_title: null, year: 2020, poster_path: null, overview: null })).toMatchObject({ tmdb_id: 7, runtime_min: null, genres: [] });
+    expect(
+      draftFromResult({
+        id: 7,
+        title: "X",
+        original_title: null,
+        year: 2020,
+        poster_path: null,
+        overview: null,
+      }),
+    ).toMatchObject({ tmdb_id: 7, runtime_min: null, genres: [] });
   });
 });
 
 describe("piattaforme", () => {
   it("legge i tre elenchi e accetta solo link di TMDB", () => {
-    const p = parseProviders({ flatrate: [{ name: "Netflix", logo_path: "/n.jpg" }, { name: "" }], rent: [{ name: "Apple TV" }], link: "https://www.themoviedb.org/movie/1/watch" });
+    const p = parseProviders({
+      flatrate: [{ name: "Netflix", logo_path: "/n.jpg" }, { name: "" }],
+      rent: [{ name: "Apple TV" }],
+      link: "https://www.themoviedb.org/movie/1/watch",
+    });
     expect(p.flatrate).toEqual([{ name: "Netflix", logo_path: "/n.jpg" }]);
     expect(p.rent).toHaveLength(1);
     expect(p.buy).toEqual([]);
@@ -32,19 +60,42 @@ describe("piattaforme", () => {
   });
 
   it("elenca i nomi senza doppi e con un tetto", () => {
-    expect(providerNames([{ name: "A", logo_path: null }, { name: "A", logo_path: null }, { name: "B", logo_path: null }])).toBe("A, B");
-    expect(providerNames(["A", "B", "C", "D", "E"].map((name) => ({ name, logo_path: null })))).toBe("A, B, C, D e altre");
+    expect(
+      providerNames([
+        { name: "A", logo_path: null },
+        { name: "A", logo_path: null },
+        { name: "B", logo_path: null },
+      ]),
+    ).toBe("A, B");
+    expect(
+      providerNames(
+        ["A", "B", "C", "D", "E"].map((name) => ({ name, logo_path: null })),
+      ),
+    ).toBe("A, B, C, D e altre");
   });
 });
 
 describe("scheda completa", () => {
   it("legge la risposta di details", () => {
     const info = parseInfo({
-      movie: { tmdb_id: 5, title: "Perfect Days", original_title: "Perfect Days", year: 2023, poster_path: "/p.jpg", overview: "…", runtime_min: 124, genres: ["Dramma", 3] },
+      movie: {
+        tmdb_id: 5,
+        title: "Perfect Days",
+        original_title: "Perfect Days",
+        year: 2023,
+        poster_path: "/p.jpg",
+        overview: "…",
+        runtime_min: 124,
+        genres: ["Dramma", 3],
+      },
       providers: { flatrate: [{ name: "MUBI" }] },
       in_theaters: true,
     });
-    expect(info?.draft).toMatchObject({ tmdb_id: 5, runtime_min: 124, genres: ["Dramma"] });
+    expect(info?.draft).toMatchObject({
+      tmdb_id: 5,
+      runtime_min: 124,
+      genres: ["Dramma"],
+    });
     expect(info?.providers.flatrate[0].name).toBe("MUBI");
     expect(info?.inTheaters).toBe(true);
   });

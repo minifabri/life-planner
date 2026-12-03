@@ -2,7 +2,7 @@ import type { Movie } from "../supabase/types";
 import { movieDetails, type MovieDraft } from "./movies";
 
 /**
- * «Suggeriscimi un film» (D79). Logica pura: umori, filtri, gusti ricavati dai film visti, punteggio dei
+ * «Suggeriscimi un film» (D80). Logica pura: umori, filtri, gusti ricavati dai film visti, punteggio dei
  * suggerimenti e motivo di ciascuno. La rete (TMDB) sta nella Edge Function `tmdb`; qui niente I/O.
  */
 

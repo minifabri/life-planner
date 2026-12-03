@@ -8,7 +8,7 @@
 //   { action: "details", id }                → { movie: Details, providers: Providers, in_theaters: boolean }
 //   { action: "suggest", seeds?, exclude? }  → { results: SearchResult[], from: "recommendations" | "trending" }
 //   { action: "discover", genres?, maxMinutes?, yearFrom?, yearTo?, streaming?, seeds?, exclude?, page? }
-//                                            → { results: (SearchResult & { genre_ids, rating, because })[] }   (D79)
+//                                            → { results: (SearchResult & { genre_ids, rating, because })[] }   (D80)
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 

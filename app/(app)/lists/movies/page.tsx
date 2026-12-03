@@ -11,10 +11,17 @@ import { ListTabs, SublistHeader } from "@/components/shopping/sublists";
 import { Button, Segmented } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
 import { EmptyState, PageHeader } from "@/components/ui/page-header";
-import { useLists } from "@/lib/data/hooks";
+import { useLists, useTimezone, useToday } from "@/lib/data/hooks";
 import { useMovies } from "@/lib/data/movies-hooks";
 import { useShares } from "@/lib/data/shares";
-import { movieDetails, moviesIn, titleWithYear, watchedLabel, type MovieView } from "@/lib/movies/movies";
+import { cinemaLabel, inCinema } from "@/lib/movies/cinema";
+import {
+  movieDetails,
+  moviesIn,
+  titleWithYear,
+  watchedLabel,
+  type MovieView,
+} from "@/lib/movies/movies";
 import { displayName } from "@/lib/sharing/friends";
 import { listTabs } from "@/lib/shopping/sublists";
 import type { Movie } from "@/lib/supabase/types";
@@ -37,25 +44,55 @@ export default function MoviesPage() {
   const [tonight, setTonight] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [onlyCinema, setOnlyCinema] = useState(false);
+  const { today } = useToday(useTimezone());
 
   const toWatch = tab ? moviesIn(movies, tab.id, "to_watch") : [];
-  const shown = tab ? (view === "to_watch" ? toWatch : moviesIn(movies, tab.id, "watched")) : [];
+  const cinemaCount = toWatch.filter(inCinema).length;
+  const filtering = onlyCinema && view === "to_watch" && cinemaCount > 0;
+  const shown = tab
+    ? view === "to_watch"
+      ? filtering
+        ? toWatch.filter(inCinema)
+        : toWatch
+      : moviesIn(movies, tab.id, "watched")
+    : [];
   const open = movies.find((m) => m.id === openId) ?? null;
 
   /** Chi ha segnato come visto, se non sono io: dal nome dell'amico della lista. */
   function watchedBy(m: Movie): string | null {
     if (!m.watched_by || m.watched_by === me) return null;
-    if (tab?.from && tab.from.personId === m.watched_by) return displayName(tab.from);
+    if (tab?.from && tab.from.personId === m.watched_by)
+      return displayName(tab.from);
     const friend = shares.find((s) => s.other_id === m.watched_by);
     return friend ? displayName(friend) : "un’altra persona";
   }
 
   return (
     <>
-      <PageHeader eyebrow="Liste" title={tab && tab.kind !== "main" ? tab.name : "Film"} muted={toWatch.length > 0 ? String(toWatch.length) : undefined} />
+      <PageHeader
+        eyebrow="Liste"
+        title={tab && tab.kind !== "main" ? tab.name : "Film"}
+        muted={toWatch.length > 0 ? String(toWatch.length) : undefined}
+      />
 
-      {tabs.length > 0 ? <ListTabs tabs={tabs} current={tab?.id} onSelect={setSelected} scope="movies" /> : null}
-      {tab ? <SublistHeader key={tab.id} tab={tab} ownNames={tabs.filter((t) => t.kind === "own").map((t) => t.name)} onGone={() => setSelected(null)} scope="movies" /> : null}
+      {tabs.length > 0 ? (
+        <ListTabs
+          tabs={tabs}
+          current={tab?.id}
+          onSelect={setSelected}
+          scope="movies"
+        />
+      ) : null}
+      {tab ? (
+        <SublistHeader
+          key={tab.id}
+          tab={tab}
+          ownNames={tabs.filter((t) => t.kind === "own").map((t) => t.name)}
+          onGone={() => setSelected(null)}
+          scope="movies"
+        />
+      ) : null}
 
       <Segmented
         label="Vista"
@@ -76,19 +113,49 @@ export default function MoviesPage() {
             </span>
           </Button>
         ) : null}
-        {tab ? <Button onClick={() => setSuggesting(true)}>Suggeriscimi un film</Button> : null}
-        {toWatch.length > 0 ? <Button onClick={() => setTonight(true)}>Stasera cosa guardiamo?</Button> : null}
+        {tab ? (
+          <Button onClick={() => setSuggesting(true)}>Suggeriscimi un film</Button>
+        ) : null}
+        {toWatch.length > 0 ? (
+          <Button onClick={() => setTonight(true)}>
+            Stasera cosa guardiamo?
+          </Button>
+        ) : null}
+        {view === "to_watch" && cinemaCount > 0 ? (
+          <button
+            type="button"
+            aria-pressed={filtering}
+            onClick={() => setOnlyCinema((v) => !v)}
+            className={`min-h-11 rounded-full border px-4 text-sm ${filtering ? "border-accent text-accent" : "border-line text-text-2"}`}
+          >
+            Al cinema · {cinemaCount}
+          </button>
+        ) : null}
       </div>
 
       {shown.length === 0 ? (
         <EmptyState
-          title={view === "to_watch" ? "Nessun film da vedere" : "Ancora nessun film visto"}
-          hint={view === "to_watch" ? (canEdit ? "Aggiungi un film scrivendone il titolo." : "In questa lista non c’è ancora niente.") : "Quando guardi un film, segnalo come visto dalla sua scheda."}
+          title={
+            view === "to_watch"
+              ? "Nessun film da vedere"
+              : "Ancora nessun film visto"
+          }
+          hint={
+            view === "to_watch"
+              ? canEdit
+                ? "Aggiungi un film scrivendone il titolo."
+                : "In questa lista non c’è ancora niente."
+              : "Quando guardi un film, segnalo come visto dalla sua scheda."
+          }
         />
       ) : (
         <ul className="flex flex-col gap-2">
           {shown.map((m) => {
-            const line = view === "watched" ? watchedLabel(m, watchedBy(m)) : movieDetails(m);
+            const line =
+              view === "watched"
+                ? watchedLabel(m, watchedBy(m))
+                : movieDetails(m);
+            const cinema = view === "to_watch" ? cinemaLabel(m, today) : "";
             return (
               <li key={m.id}>
                 <button
@@ -98,8 +165,19 @@ export default function MoviesPage() {
                 >
                   <Poster path={m.poster_path} width={44} />
                   <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-[15px]">{titleWithYear(m)}</span>
-                    {line ? <span className="truncate text-xs text-text-3">{line}</span> : null}
+                    <span className="truncate text-[15px]">
+                      {titleWithYear(m)}
+                    </span>
+                    {line ? (
+                      <span className="truncate text-xs text-text-3">
+                        {line}
+                      </span>
+                    ) : null}
+                    {cinema ? (
+                      <span className="truncate text-xs text-accent">
+                        {cinema}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </li>
@@ -108,7 +186,13 @@ export default function MoviesPage() {
         </ul>
       )}
 
-      {adding && tab ? <MovieAddSheet listId={tab.id} movies={movies} onClose={() => setAdding(false)} /> : null}
+      {adding && tab ? (
+        <MovieAddSheet
+          listId={tab.id}
+          movies={movies}
+          onClose={() => setAdding(false)}
+        />
+      ) : null}
       {suggesting && tab ? (
         <SuggestSheet
           listId={tab.id}
@@ -131,7 +215,15 @@ export default function MoviesPage() {
           }}
         />
       ) : null}
-      {open ? <MovieSheet key={open.id} movie={open} canEdit={canEdit} watchedBy={watchedBy(open)} onClose={() => setOpenId(null)} /> : null}
+      {open ? (
+        <MovieSheet
+          key={open.id}
+          movie={open}
+          canEdit={canEdit}
+          watchedBy={watchedBy(open)}
+          onClose={() => setOpenId(null)}
+        />
+      ) : null}
     </>
   );
 }

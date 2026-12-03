@@ -39,7 +39,7 @@ const MESSAGES = {
 type Loaded = { key: string; found: Discovered[]; note: string | null };
 
 /**
- * «Suggeriscimi un film» (D79): idee in base a come ti senti e a qualche filtro (durata, epoca, streaming),
+ * «Suggeriscimi un film» (D80): idee in base a come ti senti e a qualche filtro (durata, epoca, streaming),
  * tenendo conto dei generi dei film che hai già visto. Prima i film già nei «da vedere» che vanno bene,
  * poi film nuovi da TMDB. Non cambia nulla da sola: aggiungere ai «da vedere» è un tocco, con Annulla.
  */

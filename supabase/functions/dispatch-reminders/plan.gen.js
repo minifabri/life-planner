@@ -350,6 +350,43 @@ function planFriendReminders(input, from, to, shift) {
   return out;
 }
 
+// lib/movies/cinema.ts
+var WARN_DAYS = 3;
+var CINEMA_NOTIFY_TIME = "09:00";
+function planCinemaReminders(movies, from, to, tz, shift) {
+  const out = [];
+  const add = (r, day) => {
+    const fireAt = shift(atLocalTime(day, CINEMA_NOTIFY_TIME, tz));
+    if (fireAt > from && fireAt <= to)
+      out.push({ ...r, fireAt, url: "/lists/movies" });
+  };
+  for (const m of movies) {
+    if (!m.cinema || m.status !== "to_watch") continue;
+    if (m.release_date)
+      add(
+        {
+          key: `movie:${m.id}:release:${m.release_date}`,
+          targetId: m.id,
+          title: m.title,
+          body: "Esce oggi in sala"
+        },
+        m.release_date
+      );
+    if (m.cinema_until) {
+      add(
+        {
+          key: `movie:${m.id}:until:${m.cinema_until}`,
+          targetId: m.id,
+          title: m.title,
+          body: `Al cinema ancora per ${WARN_DAYS} giorni, fino al ${shortDate(m.cinema_until)}`
+        },
+        addDays(m.cinema_until, -WARN_DAYS)
+      );
+    }
+  }
+  return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
+}
+
 // lib/sharing/shares.ts
 function shareWhen(s, today, tz) {
   if (s.task_date) return s.task_time ? `${relativeDay(s.task_date, today)} alle ${shortTime(trimTime(s.task_time))}` : relativeDay(s.task_date, today);
@@ -421,7 +458,11 @@ function planReminders(input, from, to) {
     const fireAt = bypassQuiet ? at : afterQuietHours(at, s);
     if (fireAt <= from || fireAt > to) return;
     if (new Date(updatedAt) > fireAt) return;
-    out.push({ ...r, fireAt, body: sentence(body(relativeDay(day, localDateString(fireAt, tz)))) });
+    out.push({
+      ...r,
+      fireAt,
+      body: sentence(body(relativeDay(day, localDateString(fireAt, tz))))
+    });
   }
   const firstDay = addDays(localDateString(from, tz), -1);
   const lastDay = addDays(localDateString(to, tz), 1);
@@ -431,7 +472,13 @@ function planReminders(input, from, to) {
       if (!s.notify_meal_prep || !t.date) continue;
       const time2 = t.time ? trimTime(t.time) : null;
       add(
-        { key: `task:${t.id}:meal:${t.date}${time2 ? `T${time2}` : ""}`, targetType: "task", targetId: t.id, title: t.title, url: "/today" },
+        {
+          key: `task:${t.id}:meal:${t.date}${time2 ? `T${time2}` : ""}`,
+          targetType: "task",
+          targetId: t.id,
+          title: t.title,
+          url: "/today"
+        },
         atLocalTime(t.date, time2 ?? trimTime(s.meal_prep_reminder_time), tz),
         false,
         t.updated_at,
@@ -445,12 +492,31 @@ function planReminders(input, from, to) {
     if (!day || day < firstDay || day > lastDay) continue;
     const time = t.date && t.time ? trimTime(t.time) : null;
     const bypass = t.attention === "high" && s.quiet_allow_high;
-    const base = { targetType: "task", targetId: t.id, title: t.title, url: "/today" };
+    const base = {
+      targetType: "task",
+      targetId: t.id,
+      title: t.title,
+      url: "/today"
+    };
     const stamp = `${day}${time ? `T${time}` : ""}`;
     const body = (when) => time ? `${when} alle ${time}` : t.date ? `Da fare ${when}` : `Scade ${when}`;
-    add({ ...base, key: `task:${t.id}:at:${stamp}` }, atLocalTime(day, time ?? morning, tz), bypass, t.updated_at, day, body);
+    add(
+      { ...base, key: `task:${t.id}:at:${stamp}` },
+      atLocalTime(day, time ?? morning, tz),
+      bypass,
+      t.updated_at,
+      day,
+      body
+    );
     if (t.attention === "high" && s.notify_high) {
-      add({ ...base, key: `task:${t.id}:before:${stamp}` }, atLocalTime(addDays(day, -1), time ?? evening, tz), bypass, t.updated_at, day, body);
+      add(
+        { ...base, key: `task:${t.id}:before:${stamp}` },
+        atLocalTime(addDays(day, -1), time ?? evening, tz),
+        bypass,
+        t.updated_at,
+        day,
+        body
+      );
     }
   }
   const noisy = events.filter((e) => !e.deleted_at && enabled(e.attention, s));
@@ -462,13 +528,32 @@ function planReminders(input, from, to) {
         seen.add(o.key);
         const e = o.event;
         const bypass = e.attention === "high" && s.quiet_allow_high;
-        const base = { targetType: "event", targetId: e.id, title: e.title, url: "/today" };
+        const base = {
+          targetType: "event",
+          targetId: e.id,
+          title: e.title,
+          url: "/today"
+        };
         if (o.allDay || !o.start) {
           const date2 = localDateString(o.originalStart, e.tz);
           const body2 = (when) => `${when}, tutto il giorno`;
-          add({ ...base, key: `event:${e.id}:at:${date2}` }, atLocalTime(date2, morning, tz), bypass, e.updated_at, date2, body2);
+          add(
+            { ...base, key: `event:${e.id}:at:${date2}` },
+            atLocalTime(date2, morning, tz),
+            bypass,
+            e.updated_at,
+            date2,
+            body2
+          );
           if (e.attention === "high") {
-            add({ ...base, key: `event:${e.id}:before:${date2}` }, atLocalTime(addDays(date2, -1), evening, tz), bypass, e.updated_at, date2, body2);
+            add(
+              { ...base, key: `event:${e.id}:before:${date2}` },
+              atLocalTime(addDays(date2, -1), evening, tz),
+              bypass,
+              e.updated_at,
+              date2,
+              body2
+            );
           }
           continue;
         }
@@ -476,9 +561,23 @@ function planReminders(input, from, to) {
         const date = localDateString(o.start, tz);
         const time = localTimeString(o.start, tz);
         const body = (when) => `${when} alle ${time}${e.location ? ` \xB7 ${e.location}` : ""}`;
-        add({ ...base, key: `event:${e.id}:at:${stamp}` }, o.start, bypass, e.updated_at, date, body);
+        add(
+          { ...base, key: `event:${e.id}:at:${stamp}` },
+          o.start,
+          bypass,
+          e.updated_at,
+          date,
+          body
+        );
         if (e.attention === "high") {
-          add({ ...base, key: `event:${e.id}:before:${stamp}` }, atLocalTime(addDays(date, -1), time, tz), bypass, e.updated_at, date, body);
+          add(
+            { ...base, key: `event:${e.id}:before:${stamp}` },
+            atLocalTime(addDays(date, -1), time, tz),
+            bypass,
+            e.updated_at,
+            date,
+            body
+          );
         }
       }
     }
@@ -493,7 +592,9 @@ function planReminders(input, from, to) {
           nowTime: morning,
           eveningTime: evening,
           events: eventsForDay(events, exceptions, day, tz).length,
-          openTasks: [...sections.agenda, ...sections.todo].filter((t) => t.status === "open"),
+          openTasks: [...sections.agenda, ...sections.todo].filter(
+            (t) => t.status === "open"
+          ),
           overdue: sections.overdue.length,
           allTasks: tasks,
           today: day
@@ -513,7 +614,9 @@ function planReminders(input, from, to) {
       const fireAt = afterQuietHours(atLocalTime(day, evening, tz), s);
       if (fireAt > from && fireAt <= to) {
         const sections = groupTasks(tasks, day, day, tz);
-        const open = [...sections.agenda, ...sections.todo].filter((t) => t.status === "open").length;
+        const open = [...sections.agenda, ...sections.todo].filter(
+          (t) => t.status === "open"
+        ).length;
         if (open > 0) {
           out.push({
             key: `digest:evening:${day}`,
@@ -540,13 +643,37 @@ function planReminders(input, from, to) {
       to,
       shift: (at) => afterQuietHours(at, s)
     });
-    for (const r of reminders) out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
+    for (const r of reminders)
+      out.push({ ...r, targetType: "digest", targetId: null, url: "/today" });
   }
   if (input.friends) {
-    for (const r of planFriendReminders(input.friends, from, to, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
+    for (const r of planFriendReminders(
+      input.friends,
+      from,
+      to,
+      (at) => afterQuietHours(at, s)
+    ))
+      out.push({ ...r, targetType: "digest" });
   }
   if (input.shares) {
-    for (const r of planShareReminders(input.shares, from, to, tz, (at) => afterQuietHours(at, s))) out.push({ ...r, targetType: "digest" });
+    for (const r of planShareReminders(
+      input.shares,
+      from,
+      to,
+      tz,
+      (at) => afterQuietHours(at, s)
+    ))
+      out.push({ ...r, targetType: "digest" });
+  }
+  if (input.movies?.length) {
+    for (const r of planCinemaReminders(
+      input.movies,
+      from,
+      to,
+      tz,
+      (at) => afterQuietHours(at, s)
+    ))
+      out.push({ ...r, targetType: "digest" });
   }
   return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
 }

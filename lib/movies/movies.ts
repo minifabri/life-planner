@@ -7,18 +7,35 @@ import type { EventRow, Movie } from "../supabase/types";
  */
 
 /** Il film come arriva da TMDB (Edge Function `tmdb`) o come lo si scrive a mano. */
-export type MovieDraft = Pick<Movie, "tmdb_id" | "title" | "original_title" | "year" | "poster_path" | "overview" | "runtime_min" | "genres">;
+export type MovieDraft = Pick<
+  Movie,
+  | "tmdb_id"
+  | "title"
+  | "original_title"
+  | "year"
+  | "poster_path"
+  | "overview"
+  | "runtime_min"
+  | "genres"
+> &
+  Partial<Pick<Movie, "release_date">>;
 
 export const MAX_TITLE = 200;
 
 /** Locandina di TMDB nella larghezza voluta; null se manca. Il percorso viene sempre da TMDB (vincolo sul database). */
-export function posterUrl(path: string | null | undefined, width: 92 | 154 | 185 | 342 | 500 = 154): string | null {
+export function posterUrl(
+  path: string | null | undefined,
+  width: 92 | 154 | 185 | 342 | 500 = 154,
+): string | null {
   if (!path || !/^\/[A-Za-z0-9._-]+$/.test(path)) return null;
   return `https://image.tmdb.org/t/p/w${width}${path}`;
 }
 
 /** «2021 · 2 h 10 · Fantascienza, Dramma» — solo ciò che si sa. */
-export function movieDetails(m: Pick<Movie, "year" | "runtime_min" | "genres">, maxGenres = 2): string {
+export function movieDetails(
+  m: Pick<Movie, "year" | "runtime_min" | "genres">,
+  maxGenres = 2,
+): string {
   const parts: string[] = [];
   if (m.year) parts.push(String(m.year));
   if (m.runtime_min) parts.push(formatDuration(m.runtime_min));
@@ -41,7 +58,16 @@ export function titleProblem(raw: string): string | null {
 
 /** Un film scritto a mano, senza dati di TMDB. */
 export function manualDraft(title: string): MovieDraft {
-  return { tmdb_id: null, title: title.trim(), original_title: null, year: null, poster_path: null, overview: null, runtime_min: null, genres: [] };
+  return {
+    tmdb_id: null,
+    title: title.trim(),
+    original_title: null,
+    year: null,
+    poster_path: null,
+    overview: null,
+    runtime_min: null,
+    genres: [],
+  };
 }
 
 const norm = (s: string) =>
@@ -53,14 +79,24 @@ const norm = (s: string) =>
     .trim();
 
 /** Il film già in lista che coincide con quello che si sta aggiungendo (stesso TMDB, o stesso titolo e anno). */
-export function findDuplicate(movies: readonly Movie[], listId: string, draft: Pick<MovieDraft, "tmdb_id" | "title" | "year">): Movie | null {
+export function findDuplicate(
+  movies: readonly Movie[],
+  listId: string,
+  draft: Pick<MovieDraft, "tmdb_id" | "title" | "year">,
+): Movie | null {
   const inList = movies.filter((m) => m.list_id === listId);
   if (draft.tmdb_id !== null) {
     const byId = inList.find((m) => m.tmdb_id === draft.tmdb_id);
     if (byId) return byId;
   }
   const title = norm(draft.title);
-  return inList.find((m) => norm(m.title) === title && (m.year === draft.year || m.year === null || draft.year === null)) ?? null;
+  return (
+    inList.find(
+      (m) =>
+        norm(m.title) === title &&
+        (m.year === draft.year || m.year === null || draft.year === null),
+    ) ?? null
+  );
 }
 
 const collator = new Intl.Collator("it", { sensitivity: "base" });
@@ -68,14 +104,30 @@ const collator = new Intl.Collator("it", { sensitivity: "base" });
 export type MovieView = "to_watch" | "watched";
 
 /** I film di una lista in una vista: i da vedere dal più vecchio, i visti dall'ultimo visto. */
-export function moviesIn(movies: readonly Movie[], listId: string, view: MovieView): Movie[] {
+export function moviesIn(
+  movies: readonly Movie[],
+  listId: string,
+  view: MovieView,
+): Movie[] {
   const rows = movies.filter((m) => m.list_id === listId && m.status === view);
-  if (view === "to_watch") return rows.sort((a, b) => a.created_at.localeCompare(b.created_at) || collator.compare(a.title, b.title));
-  return rows.sort((a, b) => (b.watched_at ?? "").localeCompare(a.watched_at ?? "") || collator.compare(a.title, b.title));
+  if (view === "to_watch")
+    return rows.sort(
+      (a, b) =>
+        a.created_at.localeCompare(b.created_at) ||
+        collator.compare(a.title, b.title),
+    );
+  return rows.sort(
+    (a, b) =>
+      (b.watched_at ?? "").localeCompare(a.watched_at ?? "") ||
+      collator.compare(a.title, b.title),
+  );
 }
 
 /** «Visto il 3 dic» e, in una lista condivisa, «da Ada». */
-export function watchedLabel(m: Pick<Movie, "status" | "watched_at">, by: string | null): string {
+export function watchedLabel(
+  m: Pick<Movie, "status" | "watched_at">,
+  by: string | null,
+): string {
   if (m.status !== "watched") return "";
   const when = m.watched_at ? `Visto il ${shortDate(m.watched_at)}` : "Visto";
   return by ? `${when} · da ${by}` : when;
@@ -101,29 +153,45 @@ export const DURATION_CHOICES: { label: string; minutes: number }[] = [
 ];
 
 /** I film da vedere che rispettano i filtri. */
-export function candidates(toWatch: readonly Movie[], filter: TonightFilter): Movie[] {
+export function candidates(
+  toWatch: readonly Movie[],
+  filter: TonightFilter,
+): Movie[] {
   return toWatch.filter(
     (m) =>
       m.status === "to_watch" &&
-      (filter.maxMinutes === null || m.runtime_min === null || m.runtime_min <= filter.maxMinutes) &&
+      (filter.maxMinutes === null ||
+        m.runtime_min === null ||
+        m.runtime_min <= filter.maxMinutes) &&
       (filter.genre === null || m.genres.includes(filter.genre)),
   );
 }
 
 /** I generi presenti tra i film da vedere, in ordine alfabetico. */
 export function genresOf(toWatch: readonly Movie[]): string[] {
-  return [...new Set(toWatch.filter((m) => m.status === "to_watch").flatMap((m) => m.genres))].sort(collator.compare);
+  return [
+    ...new Set(
+      toWatch.filter((m) => m.status === "to_watch").flatMap((m) => m.genres),
+    ),
+  ].sort(collator.compare);
 }
 
 /**
  * Un film a caso tra quelli che vanno bene, evitando quelli già proposti in questa serata (`seen`):
  * quando sono finiti ricomincia da capo, tranne l'ultimo proposto. `random` è un numero in [0, 1).
  */
-export function pickTonight(toWatch: readonly Movie[], filter: TonightFilter, seen: readonly string[], random: number): Movie | null {
+export function pickTonight(
+  toWatch: readonly Movie[],
+  filter: TonightFilter,
+  seen: readonly string[],
+  random: number,
+): Movie | null {
   const all = candidates(toWatch, filter);
   if (all.length === 0) return null;
   let pool = all.filter((m) => !seen.includes(m.id));
-  if (pool.length === 0) pool = all.length > 1 ? all.filter((m) => m.id !== seen[seen.length - 1]) : all;
+  if (pool.length === 0)
+    pool =
+      all.length > 1 ? all.filter((m) => m.id !== seen[seen.length - 1]) : all;
   const index = Math.min(pool.length - 1, Math.floor(random * pool.length));
   return pool[index];
 }
@@ -147,11 +215,24 @@ export type SeenQuestion = { movie: Movie; event: EventRow };
  * I film di cui chiedere «Avete visto …?»: ancora «da vedere», con una Serata film già finita e senza risposta.
  * Un evento eliminato non chiede niente. Niente viene segnato da solo.
  */
-export function seenQuestions(movies: readonly Movie[], events: readonly EventRow[], answered: ReadonlySet<string>, now: Date, today: LocalDate): SeenQuestion[] {
-  const byId = new Map(events.filter((e) => !e.deleted_at).map((e) => [e.id, e]));
+export function seenQuestions(
+  movies: readonly Movie[],
+  events: readonly EventRow[],
+  answered: ReadonlySet<string>,
+  now: Date,
+  today: LocalDate,
+): SeenQuestion[] {
+  const byId = new Map(
+    events.filter((e) => !e.deleted_at).map((e) => [e.id, e]),
+  );
   const out: SeenQuestion[] = [];
   for (const movie of movies) {
-    if (movie.status !== "to_watch" || !movie.event_id || answered.has(seenQuestionKey(movie.id))) continue;
+    if (
+      movie.status !== "to_watch" ||
+      !movie.event_id ||
+      answered.has(seenQuestionKey(movie.id))
+    )
+      continue;
     const event = byId.get(movie.event_id);
     if (!event || !eventIsOver(event, now, today)) continue;
     out.push({ movie, event });
@@ -159,14 +240,24 @@ export function seenQuestions(movies: readonly Movie[], events: readonly EventRo
   return out.sort((a, b) => a.movie.title.localeCompare(b.movie.title, "it"));
 }
 
-function eventIsOver(e: Pick<EventRow, "all_day" | "start_at" | "end_at" | "start_date" | "end_date">, now: Date, today: LocalDate): boolean {
+function eventIsOver(
+  e: Pick<
+    EventRow,
+    "all_day" | "start_at" | "end_at" | "start_date" | "end_date"
+  >,
+  now: Date,
+  today: LocalDate,
+): boolean {
   if (e.all_day) {
     const last = e.end_date ?? e.start_date;
     return last !== null && last < today;
   }
   if (e.end_at) return new Date(e.end_at).getTime() <= now.getTime();
   if (!e.start_at) return false;
-  return new Date(e.start_at).getTime() + DEFAULT_EVENING_HOURS * 3_600_000 <= now.getTime();
+  return (
+    new Date(e.start_at).getTime() + DEFAULT_EVENING_HOURS * 3_600_000 <=
+    now.getTime()
+  );
 }
 
 /** Un numero casuale in [0, 1) per `pickTonight`; separato per tenere i componenti puri e i test deterministici. */

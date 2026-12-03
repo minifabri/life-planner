@@ -5,28 +5,54 @@ import { Poster } from "@/components/movies/poster";
 import { Button, inputClass } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useAddMovie } from "@/components/movies/use-add-movie";
-import { TmdbError, searchMovies, suggestMovies } from "@/lib/data/tmdb";
-import { manualDraft, titleProblem, titleWithYear, type MovieDraft } from "@/lib/movies/movies";
-import { draftFromResult, suggestionSeeds, type SearchResult } from "@/lib/movies/tmdb";
+import {
+  TmdbError,
+  searchMovies,
+  suggestMovies,
+} from "@/lib/data/tmdb";
+import {
+  manualDraft,
+  titleProblem,
+  titleWithYear,
+  type MovieDraft,
+} from "@/lib/movies/movies";
+import {
+  draftFromResult,
+  suggestionSeeds,
+  type SearchResult,
+} from "@/lib/movies/tmdb";
 import type { Movie } from "@/lib/supabase/types";
 
 type Found = { results: SearchResult[]; note: string | null };
 
 const MESSAGES = {
-  not_configured: "La ricerca dei film non è ancora attiva: puoi scrivere il titolo a mano.",
-  unavailable: "La ricerca non risponde (serve la connessione): puoi scrivere il titolo a mano.",
+  not_configured:
+    "La ricerca dei film non è ancora attiva: puoi scrivere il titolo a mano.",
+  unavailable:
+    "La ricerca non risponde (serve la connessione): puoi scrivere il titolo a mano.",
 } as const;
 
 /**
  * Aggiungere un film (D78): si scrive il titolo e si sceglie tra i risultati di TMDB (locandina, anno, trama);
  * con il campo vuoto compaiono i suggerimenti. Se la ricerca non c'è, il titolo si aggiunge a mano.
  */
-export function MovieAddSheet({ listId, movies, onClose }: { listId: string; movies: Movie[]; onClose: () => void }) {
+export function MovieAddSheet({
+  listId,
+  movies,
+  onClose,
+}: {
+  listId: string;
+  movies: Movie[];
+  onClose: () => void;
+}) {
   const adder = useAddMovie(listId, movies);
   const { busy, error, setError } = adder;
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ results: [], note: null });
-  const [suggestions, setSuggestions] = useState<{ results: SearchResult[]; from: "recommendations" | "trending" } | null>(null);
+  const [suggestions, setSuggestions] = useState<{
+    results: SearchResult[];
+    from: "recommendations" | "trending";
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const request = useRef(0);
   const query = text.trim();
@@ -38,8 +64,25 @@ export function MovieAddSheet({ listId, movies, onClose }: { listId: string; mov
     const timer = setTimeout(() => {
       setLoading(true);
       searchMovies(query)
-        .then((results) => mine === request.current && setFound({ results, note: results.length === 0 ? "Nessun risultato: prova un altro titolo, o aggiungilo a mano." : null }))
-        .catch((e) => mine === request.current && setFound({ results: [], note: MESSAGES[e instanceof TmdbError ? e.reason : "unavailable"] }))
+        .then(
+          (results) =>
+            mine === request.current &&
+            setFound({
+              results,
+              note:
+                results.length === 0
+                  ? "Nessun risultato: prova un altro titolo, o aggiungilo a mano."
+                  : null,
+            }),
+        )
+        .catch(
+          (e) =>
+            mine === request.current &&
+            setFound({
+              results: [],
+              note: MESSAGES[e instanceof TmdbError ? e.reason : "unavailable"],
+            }),
+        )
         .finally(() => mine === request.current && setLoading(false));
     }, 300);
     return () => clearTimeout(timer);
@@ -47,7 +90,9 @@ export function MovieAddSheet({ listId, movies, onClose }: { listId: string; mov
 
   // Suggerimenti: dagli ultimi film visti, altrimenti i più popolari della settimana.
   useEffect(() => {
-    const { seeds, exclude } = suggestionSeeds(movies.filter((m) => m.list_id === listId));
+    const { seeds, exclude } = suggestionSeeds(
+      movies.filter((m) => m.list_id === listId),
+    );
     let alive = true;
     suggestMovies(seeds, exclude)
       .then((s) => alive && setSuggestions(s))
@@ -105,7 +150,11 @@ export function MovieAddSheet({ listId, movies, onClose }: { listId: string; mov
           </p>
         ) : null}
         {!showFound && list.length > 0 ? (
-          <p className="label-mono">{suggestions?.from === "recommendations" ? "Ti potrebbero piacere" : "Più visti questa settimana"}</p>
+          <p className="label-mono">
+            {suggestions?.from === "recommendations"
+              ? "Ti potrebbero piacere"
+              : "Più visti questa settimana"}
+          </p>
         ) : null}
         {loading ? <p className="text-sm text-text-3">Cerco…</p> : null}
         {note ? <p className="text-sm text-text-2">{note}</p> : null}
@@ -121,8 +170,14 @@ export function MovieAddSheet({ listId, movies, onClose }: { listId: string; mov
                 >
                   <Poster path={r.poster_path} width={44} />
                   <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-[15px]">{titleWithYear(r)}</span>
-                    {r.overview ? <span className="line-clamp-2 text-xs text-text-3">{r.overview}</span> : null}
+                    <span className="truncate text-[15px]">
+                      {titleWithYear(r)}
+                    </span>
+                    {r.overview ? (
+                      <span className="line-clamp-2 text-xs text-text-3">
+                        {r.overview}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </li>
@@ -130,7 +185,11 @@ export function MovieAddSheet({ listId, movies, onClose }: { listId: string; mov
           </ul>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" disabled={busy || query === ""}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || query === ""}
+          >
             {showFound && list.length > 0 ? "Aggiungi il primo" : "Aggiungi"}
           </Button>
           {query.length >= 1 && showFound && list.length > 0 ? (
@@ -139,7 +198,10 @@ export function MovieAddSheet({ listId, movies, onClose }: { listId: string; mov
             </Button>
           ) : null}
         </div>
-        <p className="text-xs text-text-3">I dati dei film vengono da TMDB. Un film scritto a mano non ha locandina né durata.</p>
+        <p className="text-xs text-text-3">
+          I dati dei film vengono da TMDB. Un film scritto a mano non ha
+          locandina né durata.
+        </p>
       </form>
     </Sheet>
   );

@@ -570,6 +570,14 @@ export type Movie = {
   watched_at: string | null;
   /** La «Serata film» in calendario. */
   event_id: string | null;
+  /** Da vedere al cinema (D79). */
+  cinema: boolean;
+  /** Entro quando vederlo (YYYY-MM-DD); null = nessuna scadenza. */
+  cinema_until: string | null;
+  /** La scadenza è una stima (uscita + 5 settimane), non scelta a mano. */
+  cinema_estimate: boolean;
+  /** Uscita in sala da TMDB (YYYY-MM-DD). */
+  release_date: string | null;
   created_at: string;
   updated_at: string;
 };

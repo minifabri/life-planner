@@ -34,7 +34,7 @@ export async function suggestMovies(seeds: number[], exclude: number[]): Promise
   return { results: parseResults(data.results), from: data.from === "trending" ? "trending" : "recommendations" };
 }
 
-/** Film nuovi per «Suggeriscimi un film» (D79): genere, durata, epoca, streaming e consigli «simili a …». */
+/** Film nuovi per «Suggeriscimi un film» (D80): genere, durata, epoca, streaming e consigli «simili a …». */
 export async function discoverMovies(request: DiscoverRequest): Promise<Discovered[]> {
   return parseSuggestions((await call({ action: "discover", ...request })).results);
 }
