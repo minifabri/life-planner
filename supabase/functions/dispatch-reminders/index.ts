@@ -357,9 +357,18 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     }
   }
 
+  // Film al cinema (D79): solo di chi possiede la lista, ancora da vedere.
+  const { data: movies, error: moviesError } = await db
+    .from("movies")
+    .select("id, title, cinema, status, cinema_until, release_date")
+    .eq("owner_id", owner)
+    .eq("cinema", true)
+    .eq("status", "to_watch");
+  if (moviesError) throw new Error(moviesError.message);
+
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, medicines: medicines ?? [], doses, friends, shares },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, medicines: medicines ?? [], doses, friends, shares, movies: movies ?? [] },
     from,
     to,
   );

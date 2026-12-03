@@ -1226,3 +1226,8 @@ Tutte le proposte delle sezioni precedenti contrassegnate come [PROPOSTA] e rias
 - [Next.js — Progressive Web Apps](https://nextjs.org/docs/app/guides/progressive-web-apps)
 - [Pushpad — iOS special requirements for web push](https://pushpad.xyz/blog/ios-special-requirements-for-web-push-notifications)
 - [Google — Using OAuth 2.0 to Access Google APIs](https://developers.google.com/identity/protocols/oauth2)
+
+**Incremento 47 — Film al cinema** *(3 dicembre 2026, su richiesta di Bibi, D79)*
+- Migrazione `20261202130000_movies_cinema.sql`: `movies.cinema`, `cinema_until`, `cinema_estimate`, `release_date` (vincoli di coerenza, indice parziale); il trigger `movies_bind_list` impedisce a chi riceve la lista di cambiarli.
+- `lib/movies/cinema.ts` (puro, testato): stima, etichette, «in scadenza», domanda dopo la scadenza (`movie-cinema:<id>`), `planCinemaReminders`. `plan.ts` li include; `dispatch-reminders` legge i film `cinema` da vedere del proprietario.
+- UI: sezione «Al cinema» nella scheda, etichetta e filtro nella lista, righe e domanda in Oggi.

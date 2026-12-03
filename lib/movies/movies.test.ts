@@ -31,6 +31,10 @@ const movie = (over: Partial<Movie> & { id: string }): Movie => ({
   status: "to_watch",
   watched_at: null,
   event_id: null,
+  cinema: false,
+  cinema_until: null,
+  cinema_estimate: false,
+  release_date: null,
   created_at: "2026-12-01T10:00:00Z",
   updated_at: "2026-12-01T10:00:00Z",
   ...over,
@@ -53,15 +57,28 @@ const event = (over: Partial<EventRow> & { id: string }): EventRow =>
 
 describe("locandina e dettagli", () => {
   it("costruisce l'indirizzo solo per percorsi di TMDB", () => {
-    expect(posterUrl("/abc123.jpg")).toBe("https://image.tmdb.org/t/p/w154/abc123.jpg");
-    expect(posterUrl("/abc.jpg", 342)).toBe("https://image.tmdb.org/t/p/w342/abc.jpg");
+    expect(posterUrl("/abc123.jpg")).toBe(
+      "https://image.tmdb.org/t/p/w154/abc123.jpg",
+    );
+    expect(posterUrl("/abc.jpg", 342)).toBe(
+      "https://image.tmdb.org/t/p/w342/abc.jpg",
+    );
     expect(posterUrl(null)).toBeNull();
     expect(posterUrl("https://evil.example/x.jpg")).toBeNull();
     expect(posterUrl("/../x")).toBeNull();
   });
 
   it("mostra solo ciò che si sa", () => {
-    expect(movieDetails(movie({ id: "a", year: 2021, runtime_min: 130, genres: ["Fantascienza", "Dramma", "Avventura"] }))).toBe("2021 · 2 h 10 · Fantascienza, Dramma");
+    expect(
+      movieDetails(
+        movie({
+          id: "a",
+          year: 2021,
+          runtime_min: 130,
+          genres: ["Fantascienza", "Dramma", "Avventura"],
+        }),
+      ),
+    ).toBe("2021 · 2 h 10 · Fantascienza, Dramma");
     expect(movieDetails(movie({ id: "a" }))).toBe("");
     expect(movieDetails(movie({ id: "a", runtime_min: 95 }))).toBe("1 h 35");
     expect(movieDetails(movie({ id: "a", runtime_min: 45 }))).toBe("45 min");
@@ -81,25 +98,55 @@ describe("titolo scritto a mano", () => {
   });
 
   it("crea una bozza senza dati di TMDB", () => {
-    expect(manualDraft("  Perfect Days ")).toMatchObject({ tmdb_id: null, title: "Perfect Days", genres: [] });
+    expect(manualDraft("  Perfect Days ")).toMatchObject({
+      tmdb_id: null,
+      title: "Perfect Days",
+      genres: [],
+    });
   });
 });
 
 describe("doppioni", () => {
-  const movies = [movie({ id: "a", tmdb_id: 438631, title: "Dune", year: 2021 }), movie({ id: "b", title: "Perfect Days", year: 2023 }), movie({ id: "c", list_id: "L2", tmdb_id: 7, title: "Altro" })];
+  const movies = [
+    movie({ id: "a", tmdb_id: 438631, title: "Dune", year: 2021 }),
+    movie({ id: "b", title: "Perfect Days", year: 2023 }),
+    movie({ id: "c", list_id: "L2", tmdb_id: 7, title: "Altro" }),
+  ];
 
   it("riconosce lo stesso film di TMDB", () => {
-    expect(findDuplicate(movies, "L1", { tmdb_id: 438631, title: "Dune: Parte uno", year: 2021 })?.id).toBe("a");
+    expect(
+      findDuplicate(movies, "L1", {
+        tmdb_id: 438631,
+        title: "Dune: Parte uno",
+        year: 2021,
+      })?.id,
+    ).toBe("a");
   });
 
   it("riconosce titolo e anno scritti a mano, senza badare a maiuscole e accenti", () => {
-    expect(findDuplicate(movies, "L1", { tmdb_id: null, title: "perfect  days", year: 2023 })?.id).toBe("b");
-    expect(findDuplicate(movies, "L1", { tmdb_id: null, title: "Perfect Days", year: null })?.id).toBe("b");
+    expect(
+      findDuplicate(movies, "L1", {
+        tmdb_id: null,
+        title: "perfect  days",
+        year: 2023,
+      })?.id,
+    ).toBe("b");
+    expect(
+      findDuplicate(movies, "L1", {
+        tmdb_id: null,
+        title: "Perfect Days",
+        year: null,
+      })?.id,
+    ).toBe("b");
   });
 
   it("distingue i remake e le altre liste", () => {
-    expect(findDuplicate(movies, "L1", { tmdb_id: 1, title: "Dune", year: 1984 })).toBeNull();
-    expect(findDuplicate(movies, "L1", { tmdb_id: 7, title: "Altro", year: null })).toBeNull();
+    expect(
+      findDuplicate(movies, "L1", { tmdb_id: 1, title: "Dune", year: 1984 }),
+    ).toBeNull();
+    expect(
+      findDuplicate(movies, "L1", { tmdb_id: 7, title: "Altro", year: null }),
+    ).toBeNull();
   });
 });
 
@@ -113,17 +160,29 @@ describe("viste della lista", () => {
   ];
 
   it("da vedere: dal più vecchio", () => {
-    expect(moviesIn(movies, "L1", "to_watch").map((m) => m.id)).toEqual(["b", "a"]);
+    expect(moviesIn(movies, "L1", "to_watch").map((m) => m.id)).toEqual([
+      "b",
+      "a",
+    ]);
   });
 
   it("visti: dall'ultimo visto", () => {
-    expect(moviesIn(movies, "L1", "watched").map((m) => m.id)).toEqual(["d", "c"]);
+    expect(moviesIn(movies, "L1", "watched").map((m) => m.id)).toEqual([
+      "d",
+      "c",
+    ]);
   });
 
   it("scrive chi e quando", () => {
-    expect(watchedLabel({ status: "watched", watched_at: "2026-12-03" }, null)).toBe("Visto il 3 dic");
-    expect(watchedLabel({ status: "watched", watched_at: "2026-12-03" }, "Ada")).toBe("Visto il 3 dic · da Ada");
-    expect(watchedLabel({ status: "to_watch", watched_at: null }, "Ada")).toBe("");
+    expect(
+      watchedLabel({ status: "watched", watched_at: "2026-12-03" }, null),
+    ).toBe("Visto il 3 dic");
+    expect(
+      watchedLabel({ status: "watched", watched_at: "2026-12-03" }, "Ada"),
+    ).toBe("Visto il 3 dic · da Ada");
+    expect(watchedLabel({ status: "to_watch", watched_at: null }, "Ada")).toBe(
+      "",
+    );
   });
 });
 
@@ -133,13 +192,30 @@ describe("Stasera cosa guardiamo?", () => {
     movie({ id: "medio", runtime_min: 115, genres: ["Dramma"] }),
     movie({ id: "lungo", runtime_min: 170, genres: ["Dramma", "Storia"] }),
     movie({ id: "ignoto", runtime_min: null, genres: [] }),
-    movie({ id: "visto", status: "watched", watched_at: "2026-11-01", runtime_min: 80, genres: ["Commedia"] }),
+    movie({
+      id: "visto",
+      status: "watched",
+      watched_at: "2026-11-01",
+      runtime_min: 80,
+      genres: ["Commedia"],
+    }),
   ];
 
   it("filtra per durata (i film senza durata restano) e genere; mai i visti", () => {
-    expect(candidates(movies, NO_FILTER).map((m) => m.id)).toEqual(["corto", "medio", "lungo", "ignoto"]);
-    expect(candidates(movies, { maxMinutes: 120, genre: null }).map((m) => m.id)).toEqual(["corto", "medio", "ignoto"]);
-    expect(candidates(movies, { maxMinutes: null, genre: "Dramma" }).map((m) => m.id)).toEqual(["medio", "lungo"]);
+    expect(candidates(movies, NO_FILTER).map((m) => m.id)).toEqual([
+      "corto",
+      "medio",
+      "lungo",
+      "ignoto",
+    ]);
+    expect(
+      candidates(movies, { maxMinutes: 120, genre: null }).map((m) => m.id),
+    ).toEqual(["corto", "medio", "ignoto"]);
+    expect(
+      candidates(movies, { maxMinutes: null, genre: "Dramma" }).map(
+        (m) => m.id,
+      ),
+    ).toEqual(["medio", "lungo"]);
   });
 
   it("elenca i generi dei film da vedere", () => {
@@ -158,8 +234,12 @@ describe("Stasera cosa guardiamo?", () => {
   });
 
   it("con un solo film lo ripropone; senza film dà null", () => {
-    expect(pickTonight([movie({ id: "solo" })], NO_FILTER, ["solo"], 0.5)?.id).toBe("solo");
-    expect(pickTonight(movies, { maxMinutes: 30, genre: "Storia" }, [], 0)).toBeNull();
+    expect(
+      pickTonight([movie({ id: "solo" })], NO_FILTER, ["solo"], 0.5)?.id,
+    ).toBe("solo");
+    expect(
+      pickTonight(movies, { maxMinutes: 30, genre: "Storia" }, [], 0),
+    ).toBeNull();
   });
 });
 
@@ -173,29 +253,113 @@ describe("Avete visto …? dopo una Serata film", () => {
   });
 
   it("chiede quando la serata è finita e il film non è stato segnato", () => {
-    const q = seenQuestions([movie({ id: "a", event_id: "e1" })], [event({ id: "e1" })], none, now, today);
+    const q = seenQuestions(
+      [movie({ id: "a", event_id: "e1" })],
+      [event({ id: "e1" })],
+      none,
+      now,
+      today,
+    );
     expect(q.map((x) => x.movie.id)).toEqual(["a"]);
   });
 
   it("non chiede prima che la serata finisca", () => {
     const early = new Date("2026-12-05T21:00:00Z");
-    expect(seenQuestions([movie({ id: "a", event_id: "e1" })], [event({ id: "e1" })], none, early, "2026-12-05")).toEqual([]);
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "e1" })],
+        [event({ id: "e1" })],
+        none,
+        early,
+        "2026-12-05",
+      ),
+    ).toEqual([]);
     const withEnd = event({ id: "e1", end_at: "2026-12-05T22:30:00Z" });
-    expect(seenQuestions([movie({ id: "a", event_id: "e1" })], [withEnd], none, new Date("2026-12-05T22:31:00Z"), "2026-12-05")).toHaveLength(1);
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "e1" })],
+        [withEnd],
+        none,
+        new Date("2026-12-05T22:31:00Z"),
+        "2026-12-05",
+      ),
+    ).toHaveLength(1);
   });
 
   it("per un evento di tutto il giorno chiede dal giorno dopo", () => {
-    const day = event({ id: "e1", all_day: true, start_at: null, start_date: "2026-12-06" });
-    expect(seenQuestions([movie({ id: "a", event_id: "e1" })], [day], none, now, "2026-12-06")).toEqual([]);
-    expect(seenQuestions([movie({ id: "a", event_id: "e1" })], [day], none, now, "2026-12-07")).toHaveLength(1);
+    const day = event({
+      id: "e1",
+      all_day: true,
+      start_at: null,
+      start_date: "2026-12-06",
+    });
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "e1" })],
+        [day],
+        none,
+        now,
+        "2026-12-06",
+      ),
+    ).toEqual([]);
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "e1" })],
+        [day],
+        none,
+        now,
+        "2026-12-07",
+      ),
+    ).toHaveLength(1);
   });
 
   it("niente domanda se già visto, già risposto, senza evento o con l'evento eliminato", () => {
     const e = event({ id: "e1" });
-    expect(seenQuestions([movie({ id: "a", event_id: "e1", status: "watched", watched_at: "2026-12-05" })], [e], none, now, today)).toEqual([]);
-    expect(seenQuestions([movie({ id: "a", event_id: "e1" })], [e], new Set([seenQuestionKey("a")]), now, today)).toEqual([]);
-    expect(seenQuestions([movie({ id: "a" })], [e], none, now, today)).toEqual([]);
-    expect(seenQuestions([movie({ id: "a", event_id: "e1" })], [event({ id: "e1", deleted_at: "2026-12-05T12:00:00Z" })], none, now, today)).toEqual([]);
-    expect(seenQuestions([movie({ id: "a", event_id: "gone" })], [e], none, now, today)).toEqual([]);
+    expect(
+      seenQuestions(
+        [
+          movie({
+            id: "a",
+            event_id: "e1",
+            status: "watched",
+            watched_at: "2026-12-05",
+          }),
+        ],
+        [e],
+        none,
+        now,
+        today,
+      ),
+    ).toEqual([]);
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "e1" })],
+        [e],
+        new Set([seenQuestionKey("a")]),
+        now,
+        today,
+      ),
+    ).toEqual([]);
+    expect(seenQuestions([movie({ id: "a" })], [e], none, now, today)).toEqual(
+      [],
+    );
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "e1" })],
+        [event({ id: "e1", deleted_at: "2026-12-05T12:00:00Z" })],
+        none,
+        now,
+        today,
+      ),
+    ).toEqual([]);
+    expect(
+      seenQuestions(
+        [movie({ id: "a", event_id: "gone" })],
+        [e],
+        none,
+        now,
+        today,
+      ),
+    ).toEqual([]);
   });
 });
