@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { atLocalTime } from "../dates/local";
-import type { EventException, EventOverride, EventRow } from "../supabase/types";
+import type { EventException, EventOverride, EventRow, OccurrenceOverride } from "../supabase/types";
 import { afterQuietHours, inQuietHours, planReminders, type PlanInput, type PlanTask, type ReminderSettings } from "./plan";
 
 const TZ = "Europe/Rome";
@@ -322,6 +322,19 @@ describe("eventi con modifiche locali (D78)", () => {
   it("spostato a un orario già passato: niente notifica in ritardo", () => {
     const o = override({ changed: ["time"], start_at: at("2026-10-12", "09:00").toISOString(), end_at: null, updated_at: at("2026-10-12", "10:00").toISOString() });
     expect(plan({ events: [google()], overrides: [o] }, at("2026-10-12", "09:30"), at("2026-10-12", "23:59"))).toEqual([]);
+  });
+
+  it("una sola occorrenza di una serie spostata nell'app avvisa al nuovo orario, le altre no (D78)", () => {
+    // Serie settimanale del lunedì alle 15:00; l'occorrenza del 19 ottobre passa a mercoledì 21 alle 17:30.
+    const series = google({ rrule: "FREQ=WEEKLY;BYDAY=MO", start_at: at("2026-10-12", "15:00").toISOString(), end_at: at("2026-10-12", "16:00").toISOString() });
+    const moved: OccurrenceOverride = {
+      id: "x1", event_id: "e1", original_start: at("2026-10-19", "15:00").toISOString(), new_start_at: at("2026-10-21", "17:30").toISOString(),
+      new_end_at: at("2026-10-21", "18:30").toISOString(), base_etag: "v1", updated_at: "2026-10-02T08:00:00Z",
+    };
+    expect(planDay({ events: [series], occurrenceOverrides: [moved] }, "2026-10-19")).toEqual([]);
+    expect(planDay({ events: [series], occurrenceOverrides: [moved] }, "2026-10-21").map((r) => [r.fireAt, r.body])).toEqual([[at("2026-10-21", "17:30"), "Oggi alle 17:30"]]);
+    // Le altre occorrenze restano al loro orario.
+    expect(planDay({ events: [series], occurrenceOverrides: [moved] }, "2026-10-26").map((r) => r.fireAt)).toEqual([at("2026-10-26", "15:00")]);
   });
 
   it("senza modifiche o per un evento dell'app non cambia nulla", () => {

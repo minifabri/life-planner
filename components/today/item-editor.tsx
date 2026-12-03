@@ -409,7 +409,7 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
     return <LessonSheet occurrence={occurrence} today={today} onClose={onClose} />;
   }
 
-  if (readOnly && event && canOverride(event)) return <ExternalEventSheet event={event} onClose={onClose} />;
+  if (readOnly && event && canOverride(event)) return <ExternalEventSheet event={event} occurrence={occurrence ?? undefined} onClose={onClose} />;
 
   if (readOnly && event) {
     return (

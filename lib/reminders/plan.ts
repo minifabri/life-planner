@@ -1,10 +1,10 @@
 import { addDays, atLocalTime, localTimeString, relativeDay, trimTime, type LocalDate } from "../dates/local";
 import { localDateString } from "../dates/today";
 import { eventsForDay } from "../events/day";
-import { applyOverrides } from "../events/overrides";
+import { applyOverrides, mergeOccurrenceOverrides, touchedByOccurrences } from "../events/overrides";
 
 export { overrideIdsMovedInto } from "../events/overrides";
-import type { Attention, EventException, EventOverride, EventRow, Medicine, MedicineDose, NotificationPrefs, Profile, Task } from "../supabase/types";
+import type { Attention, EventException, EventOverride, EventRow, OccurrenceOverride, Medicine, MedicineDose, NotificationPrefs, Profile, Task } from "../supabase/types";
 import { PRIVATE_EVENT_TITLE, PRIVATE_TASK_TITLE, neutralized } from "../private/items";
 import { groupTasks } from "../tasks/classify";
 import { planMedicineReminders } from "../medicines/reminders";
@@ -53,6 +53,8 @@ export type PlanInput = {
   exceptions: EventException[];
   /** Modifiche locali agli eventi di Google e iCloud (D78): le notifiche seguono l'orario e l'attenzione modificati. */
   overrides?: EventOverride[];
+  /** Spostamenti delle singole occorrenze delle serie esterne (D78): diventano eccezioni della serie. */
+  occurrenceOverrides?: OccurrenceOverride[];
   /** Medicine (D74) e risposte recenti; senza, nessuna notifica delle medicine. */
   medicines?: Medicine[];
   doses?: MedicineDose[];
@@ -101,10 +103,12 @@ function enabled(attention: Attention, s: ReminderSettings): boolean {
 
 /** Notifiche con orario di invio dopo `from` e fino a `to` compreso. */
 export function planReminders(input: PlanInput, from: Date, to: Date): PlannedReminder[] {
-  const { settings: s, exceptions } = input;
+  const { settings: s } = input;
+  const occurrenceOverrides = input.occurrenceOverrides ?? [];
+  const exceptions = mergeOccurrenceOverrides(input.exceptions, occurrenceOverrides);
   // Di un elemento riservato la notifica dice solo che c'è (technical-design.md, 4.3): niente titolo, note o luogo.
   const tasks = input.tasks.map((t) => neutralized(t, PRIVATE_TASK_TITLE));
-  const events = applyOverrides(input.events, input.overrides ?? []).map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
+  const events = touchedByOccurrences(applyOverrides(input.events, input.overrides ?? []), occurrenceOverrides).map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
   const tz = s.timezone;
   const morning = trimTime(s.morning_overview_time);
   const evening = trimTime(s.evening_review_time);

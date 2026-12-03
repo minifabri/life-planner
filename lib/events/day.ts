@@ -16,6 +16,8 @@ export type Occurrence = {
   startTime: string | null;
   endTime: string | null;
   durationMin: number | null;
+  /** Id dell'eccezione che ha spostato l'occorrenza; `occ:…` è uno spostamento fatto nell'app (D78). */
+  exceptionId?: string | null;
 };
 
 /** Occorrenze degli eventi che toccano il giorno locale `day` (nel fuso `tz` del profilo). */
@@ -77,6 +79,14 @@ export function eventsForDay(
       starts = occurrenceDates(event.rrule, startDate, addDays(day, -1), addDays(day, 1)).map((d) =>
         atLocalTime(d, wallTime, event.tz),
       );
+      // Un'occorrenza spostata qui da un altro giorno, anche lontano, si trova dalla sua eccezione.
+      if (exMap) {
+        for (const ex of exMap.values()) {
+          if (ex.cancelled || !ex.new_start_at) continue;
+          const original = new Date(ex.original_start);
+          if (!starts.some((s) => s.getTime() === original.getTime())) starts.push(original);
+        }
+      }
     } else {
       starts = [firstStart];
     }
@@ -98,6 +108,7 @@ export function eventsForDay(
         startTime: start >= dayStart ? localTimeString(start, tz) : "00:00",
         endTime: event.end_at || ex?.new_end_at ? localTimeString(end, tz) : null,
         durationMin: durationMs ? Math.round((Math.min(end.getTime(), dayEnd.getTime()) - Math.max(start.getTime(), dayStart.getTime())) / 60_000) : null,
+        exceptionId: ex?.new_start_at ? ex.id : null,
       });
     }
   }

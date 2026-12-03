@@ -106,6 +106,13 @@ function eventsForDay(events, exceptions, day, tz = DEFAULT_TZ) {
       starts = occurrenceDates(event.rrule, startDate, addDays(day, -1), addDays(day, 1)).map(
         (d) => atLocalTime(d, wallTime, event.tz)
       );
+      if (exMap) {
+        for (const ex of exMap.values()) {
+          if (ex.cancelled || !ex.new_start_at) continue;
+          const original = new Date(ex.original_start);
+          if (!starts.some((s) => s.getTime() === original.getTime())) starts.push(original);
+        }
+      }
     } else {
       starts = [firstStart];
     }
@@ -125,7 +132,8 @@ function eventsForDay(events, exceptions, day, tz = DEFAULT_TZ) {
         originalStart,
         startTime: start >= dayStart ? localTimeString(start, tz) : "00:00",
         endTime: event.end_at || ex?.new_end_at ? localTimeString(end, tz) : null,
-        durationMin: durationMs ? Math.round((Math.min(end.getTime(), dayEnd.getTime()) - Math.max(start.getTime(), dayStart.getTime())) / 6e4) : null
+        durationMin: durationMs ? Math.round((Math.min(end.getTime(), dayEnd.getTime()) - Math.max(start.getTime(), dayStart.getTime())) / 6e4) : null,
+        exceptionId: ex?.new_start_at ? ex.id : null
       });
     }
   }
@@ -436,6 +444,22 @@ function overrideIdsMovedInto(overrides, have, from, until) {
     const at = new Date(o.start_at).getTime();
     return at >= start && at < end;
   }).map((o) => o.event_id);
+}
+var sameInstant = (a, b) => new Date(a).getTime() === new Date(b).getTime();
+function mergeOccurrenceOverrides(exceptions, overrides) {
+  if (overrides.length === 0) return exceptions;
+  const rest = exceptions.filter((ex) => !overrides.some((o) => o.event_id === ex.event_id && sameInstant(o.original_start, ex.original_start)));
+  return [
+    ...rest,
+    ...overrides.map((o) => ({
+      id: `occ:${o.id}`,
+      event_id: o.event_id,
+      original_start: o.original_start,
+      cancelled: false,
+      new_start_at: o.new_start_at,
+      new_end_at: o.new_end_at
+    }))
+  ];
 }
 
 // lib/shopping/entry.ts
@@ -756,11 +780,12 @@ function taskOut(task, withDue = false) {
   if (task.notes) out.notes = task.notes.slice(0, 300);
   return out;
 }
-function buildAgenda(range, today, tz, tasks, events, exceptions, overrides = []) {
+function buildAgenda(range, today, tz, tasks, events, exceptions, overrides = [], occurrenceOverrides = []) {
   const visible = applyOverrides(withoutIcloudDuplicates(events.filter((e) => !e.is_private && !e.deleted_at)), overrides);
+  const allExceptions = mergeOccurrenceOverrides(exceptions, occurrenceOverrides);
   const days = [];
   for (let day = range.from; day <= range.to; day = addDays(day, 1)) {
-    const dayEvents = eventsForDay(visible, exceptions, day, tz).map(
+    const dayEvents = eventsForDay(visible, allExceptions, day, tz).map(
       (o) => ({
         title: displayTitle(o.event),
         all_day: o.allDay,

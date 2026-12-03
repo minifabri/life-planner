@@ -19,7 +19,7 @@ import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
 import { WorkoutIcon } from "@/components/workouts/workout-row";
 import { WorkoutSheet } from "@/components/workouts/workout-sheet";
 import { useInvalidateDay, useProfile, useTimezone, useToday } from "@/lib/data/hooks";
-import { saveOverride, updateTask } from "@/lib/data/api";
+import { clearOccurrenceOverride, saveOccurrenceOverride, saveOverride, updateTask } from "@/lib/data/api";
 import { currentOverrideRow, retimedOverrideRow } from "@/lib/events/overrides";
 
 export default function WeekPage() {
@@ -67,8 +67,8 @@ export default function WeekPage() {
   /** Un blocco spostato o ridimensionato nella griglia (stile Outlook): salva e dà il tempo di annullare. */
   function retime(target: RetimeTarget, to: Placement, mode: RetimeMode) {
     const where = `${weekdayName(to.day).slice(0, 3)} ${Number(to.day.slice(8))} ${minutesToTime(to.startMin)}–${minutesToTime(to.endMin)}`;
-    const done = (title: string, undo: () => void, localOnly = false) =>
-      toast({ message: `${mode === "move" ? "Spostato" : "Durata cambiata"}: ${title} → ${where}${localOnly ? " (solo nell’app)" : ""}`, actionLabel: "Annulla", onAction: undo });
+    const done = (title: string, undo: () => void, localOnly: boolean | string = false) =>
+      toast({ message: `${mode === "move" ? "Spostato" : "Durata cambiata"}: ${title} → ${where}${localOnly ? ` (${typeof localOnly === "string" ? localOnly : "solo nell’app"})` : ""}`, actionLabel: "Annulla", onAction: undo });
     const failed = () => toast({ message: "Non è stato possibile salvare. Riprova.", tone: "warn" });
 
     if (target.kind === "task") {
@@ -85,6 +85,29 @@ export default function WeekPage() {
     const start_at = instantAtMinute(to.day, to.startMin, e.tz).toISOString();
     // Un evento senza fine resta senza fine finché non lo si allunga.
     const end_at = e.end_at || mode === "resize" ? instantAtMinute(to.day, to.endMin, e.tz).toISOString() : null;
+    // Serie di Google o iCloud: si sposta solo questa occorrenza, nell'app (D78).
+    if (e.rrule) {
+      if (cal.offline) {
+        toast({ message: "Per spostare un evento di un altro calendario serve la connessione.", tone: "warn" });
+        return;
+      }
+      const occ = target.occurrence;
+      const newStart = new Date(start_at);
+      const newEnd = end_at ? new Date(end_at) : null;
+      const durationMs = e.start_at && e.end_at ? new Date(e.end_at).getTime() - new Date(e.start_at).getTime() : 0;
+      const original = newStart.getTime() === occ.originalStart.getTime() && (newEnd ? newEnd.getTime() - newStart.getTime() === durationMs : !e.end_at);
+      const moved = !!occ.exceptionId?.startsWith("occ:");
+      const previous = moved && occ.start ? { start: occ.start, end: occ.end } : null;
+      const undo = () =>
+        void (previous ? saveOccurrenceOverride(e, occ.originalStart, previous.start, previous.end) : clearOccurrenceOverride(e.id, occ.originalStart)).then(invalidate).catch(failed);
+      void (original ? clearOccurrenceOverride(e.id, occ.originalStart) : saveOccurrenceOverride(e, occ.originalStart, newStart, newEnd))
+        .then(() => {
+          invalidate();
+          done(e.title, undo, "solo questa occorrenza, solo nell’app");
+        })
+        .catch(failed);
+      return;
+    }
     if (canMoveEvent(e)) {
       const previous = { start_at: e.start_at, end_at: e.end_at };
       void cal.moveEvent(e, { start_at, end_at }).then(() => done(e.title, () => void cal.moveEvent({ ...e, start_at, end_at }, previous)));

@@ -253,6 +253,13 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   }
   const events = [...(ownEvents ?? []), ...movedEvents, ...sharedEvents];
 
+  // Spostamenti delle singole occorrenze delle serie di Google e iCloud (D78): solo i miei.
+  const { data: occurrenceOverrides, error: occurrenceError } = await db
+    .from("event_occurrence_overrides")
+    .select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at")
+    .eq("owner_id", owner);
+  if (occurrenceError) throw new Error(occurrenceError.message);
+
   const series = (events ?? []).filter((e: { rrule: string | null }) => e.rrule).map((e: { id: string }) => e.id);
   let exceptions: unknown[] = [];
   if (series.length) {
@@ -379,7 +386,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
 
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, overrides: overrides ?? [], medicines: medicines ?? [], doses, friends, shares },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, overrides: overrides ?? [], occurrenceOverrides: occurrenceOverrides ?? [], medicines: medicines ?? [], doses, friends, shares },
     from,
     to,
   );

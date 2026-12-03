@@ -27,7 +27,7 @@ import { formatDuration, shortDate, trimTime, weekdayName, type LocalDate } from
 import { daySigns, signsText } from "@/lib/days/marks";
 import type { Occurrence } from "@/lib/events/day";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
-import { canOverride, canOverrideTime } from "@/lib/events/overrides";
+import { canOverride, canOverrideOccurrences, canOverrideTime } from "@/lib/events/overrides";
 import type { Area, DayMark, Task, Workout } from "@/lib/supabase/types";
 import { LOAD_LABEL } from "@/lib/tasks/load";
 import { shownStatus } from "@/lib/workouts/summary";
@@ -44,7 +44,9 @@ export type RetimeMode = "move" | "resize";
 
 /** Solo ciò che si può cambiare: eventi singoli dell'app o di altri calendari (con la modifica locale, D78) e attività con orario aperte e proprie. */
 function eventRetimable(event: Occurrence["event"]): boolean {
-  if (event.rrule || event.is_private || event.all_day) return false;
+  if (event.is_private || event.all_day) return false;
+  // Di una serie esterna si sposta una sola occorrenza (D78); le serie dell'app e le altre non si trascinano.
+  if (event.rrule) return canOverrideOccurrences(event);
   return canMoveEvent(event) || (canOverride(event) && canOverrideTime(event));
 }
 function taskRetimable(task: Task): boolean {

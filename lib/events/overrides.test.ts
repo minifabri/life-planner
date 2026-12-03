@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { EventOverride, EventRow } from "../supabase/types";
-import { applyOverrides, canOverride, canOverrideTime, currentOverrideRow, overrideIdsMovedInto, overrideRow, retimedOverrideRow } from "./overrides";
+import type { EventException, EventOverride, EventRow, OccurrenceOverride } from "../supabase/types";
+import {
+  applyOverrides,
+  canOverride,
+  canOverrideOccurrences,
+  canOverrideTime,
+  currentOverrideRow,
+  mergeOccurrenceOverrides,
+  occurrenceOverrideOf,
+  overrideIdsMovedInto,
+  overrideRow,
+  retimedOverrideRow,
+  touchedByOccurrences,
+} from "./overrides";
 
 function event(over: Partial<EventRow> = {}): EventRow {
   return {
@@ -151,5 +163,46 @@ describe("eventi spostati dentro una finestra che non tocca la data originale", 
   it("salta quelli già letti e le modifiche senza orario", () => {
     const list = [moved("a", "2026-12-04T08:00:00Z"), moved("b", "2026-12-04T08:00:00Z", ["title"]), moved("c", null)];
     expect(overrideIdsMovedInto(list, new Set(["a"]), from, until)).toEqual([]);
+  });
+});
+
+describe("spostamento di una singola occorrenza (D78)", () => {
+  const occ = (patch: Partial<OccurrenceOverride> = {}): OccurrenceOverride => ({
+    id: "x1", event_id: "e1", original_start: "2026-12-07T09:00:00.000Z", new_start_at: "2026-12-09T13:00:00.000Z", new_end_at: "2026-12-09T14:00:00.000Z", base_etag: "v1", updated_at: "2026-12-03T08:00:00Z", ...patch,
+  });
+  const ex = (patch: Partial<EventException> = {}): EventException => ({ id: "s1", event_id: "e1", original_start: "2026-12-07T09:00:00+00:00", cancelled: false, new_start_at: null, new_end_at: null, ...patch });
+
+  it("diventa un'eccezione della serie, con l'id `occ:` che la riconosce", () => {
+    expect(mergeOccurrenceOverrides([], [occ()])).toEqual([
+      { id: "occ:x1", event_id: "e1", original_start: "2026-12-07T09:00:00.000Z", cancelled: false, new_start_at: "2026-12-09T13:00:00.000Z", new_end_at: "2026-12-09T14:00:00.000Z" },
+    ]);
+  });
+
+  it("prende il posto dell'eccezione della fonte per la stessa occorrenza e lascia le altre", () => {
+    const merged = mergeOccurrenceOverrides([ex(), ex({ id: "s2", original_start: "2026-12-14T09:00:00.000Z", cancelled: true })], [occ()]);
+    expect(merged.map((m) => m.id).sort()).toEqual(["occ:x1", "s2"]);
+  });
+
+  it("senza spostamenti restituisce le stesse eccezioni", () => {
+    const list = [ex()];
+    expect(mergeOccurrenceOverrides(list, [])).toBe(list);
+  });
+
+  it("l'ultima modifica di una serie conta anche gli spostamenti delle occorrenze", () => {
+    const events = [{ id: "e1", updated_at: "2026-12-01T00:00:00Z" }, { id: "e2", updated_at: "2026-12-01T00:00:00Z" }];
+    expect(touchedByOccurrences(events, [occ()]).map((e) => e.updated_at)).toEqual(["2026-12-03T08:00:00Z", "2026-12-01T00:00:00Z"]);
+  });
+
+  it("trova lo spostamento di un'occorrenza dal suo inizio originale", () => {
+    expect(occurrenceOverrideOf([occ()], "e1", new Date("2026-12-07T09:00:00Z"))?.id).toBe("x1");
+    expect(occurrenceOverrideOf([occ()], "e1", new Date("2026-12-14T09:00:00Z"))).toBeUndefined();
+  });
+
+  it("solo le serie esterne con orario, non riservate", () => {
+    const base = { source: "gcal", rrule: "FREQ=WEEKLY", all_day: false, start_at: "2026-12-07T09:00:00Z", is_private: false } as const;
+    expect(canOverrideOccurrences(base)).toBe(true);
+    expect(canOverrideOccurrences({ ...base, rrule: null })).toBe(false);
+    expect(canOverrideOccurrences({ ...base, source: "app" })).toBe(false);
+    expect(canOverrideOccurrences({ ...base, all_day: true })).toBe(false);
   });
 });

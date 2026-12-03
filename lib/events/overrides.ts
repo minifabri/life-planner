@@ -1,4 +1,4 @@
-import type { Attention, AppliedOverride, EventOverride, EventRow, OverrideField } from "../supabase/types";
+import type { Attention, AppliedOverride, EventException, EventOverride, EventRow, OccurrenceOverride, OverrideField } from "../supabase/types";
 
 /**
  * Modifiche locali agli eventi di altri calendari (D78). La sync riscrive Google e iCloud: la modifica sta in una riga
@@ -152,4 +152,49 @@ export function overrideIdsMovedInto(overrides: EventOverride[], have: Set<strin
       return at >= start && at < end;
     })
     .map((o) => o.event_id);
+}
+
+/** Una serie esterna si può spostare occorrenza per occorrenza: evento con orario, ripetuto, di Google o iCloud. */
+export function canOverrideOccurrences(event: Pick<EventRow, "source" | "foreign" | "rrule" | "all_day" | "start_at" | "is_private">): boolean {
+  return canOverride(event) && !!event.rrule && !event.all_day && !!event.start_at && !event.is_private;
+}
+
+const sameInstant = (a: string | Date, b: string | Date) => new Date(a).getTime() === new Date(b).getTime();
+
+/**
+ * Le eccezioni della serie con gli spostamenti fatti nell'app (D78): uno spostamento prende il posto dell'eccezione
+ * della fonte per la stessa occorrenza, così `eventsForDay` e tutto ciò che lo usa (viste, notifiche, GPT) lo vedono.
+ */
+export function mergeOccurrenceOverrides(exceptions: EventException[], overrides: OccurrenceOverride[]): EventException[] {
+  if (overrides.length === 0) return exceptions;
+  const rest = exceptions.filter((ex) => !overrides.some((o) => o.event_id === ex.event_id && sameInstant(o.original_start, ex.original_start)));
+  return [
+    ...rest,
+    ...overrides.map((o): EventException => ({
+      id: `occ:${o.id}`,
+      event_id: o.event_id,
+      original_start: o.original_start,
+      cancelled: false,
+      new_start_at: o.new_start_at,
+      new_end_at: o.new_end_at,
+    })),
+  ];
+}
+
+/** L'ultima modifica di una serie conta anche gli spostamenti delle sue occorrenze (le notifiche in ritardo si scartano). */
+export function touchedByOccurrences<T extends Pick<EventRow, "id" | "updated_at">>(events: T[], overrides: OccurrenceOverride[]): T[] {
+  if (overrides.length === 0) return events;
+  const latest = new Map<string, string>();
+  for (const o of overrides) {
+    if (o.updated_at && o.updated_at > (latest.get(o.event_id) ?? "")) latest.set(o.event_id, o.updated_at);
+  }
+  return events.map((e) => {
+    const at = latest.get(e.id);
+    return at && at > e.updated_at ? { ...e, updated_at: at } : e;
+  });
+}
+
+/** Lo spostamento salvato di un'occorrenza, se c'è. */
+export function occurrenceOverrideOf(overrides: OccurrenceOverride[], eventId: string, originalStart: Date): OccurrenceOverride | undefined {
+  return overrides.find((o) => o.event_id === eventId && sameInstant(o.original_start, originalStart));
 }

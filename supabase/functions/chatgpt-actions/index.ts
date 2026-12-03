@@ -127,12 +127,16 @@ async function agenda({ db, owner, tz, today }: Ctx, params: URLSearchParams): P
   if (moved.length) {
     events.push(...check(await db.from("events").select(EVENT_COLUMNS).eq("owner_id", owner).eq("is_private", false).is("deleted_at", null).in("id", moved)));
   }
+  // Spostamenti delle singole occorrenze delle serie esterne (D78).
+  const occurrenceOverrides = check(
+    await db.from("event_occurrence_overrides").select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at").eq("owner_id", owner),
+  );
   const recurring = events.filter((ev) => ev.rrule).map((ev) => ev.id);
   const exceptions = recurring.length
     ? check(await db.from("event_exceptions").select("id, event_id, original_start, cancelled, new_start_at, new_end_at").eq("owner_id", owner).in("event_id", recurring))
     : [];
 
-  return json(buildAgenda(range.value, today, tz, allTasks, events, exceptions, overrides));
+  return json(buildAgenda(range.value, today, tz, allTasks, events, exceptions, overrides, occurrenceOverrides));
 }
 
 async function lists({ db, owner }: Ctx): Promise<Response> {

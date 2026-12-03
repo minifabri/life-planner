@@ -194,6 +194,17 @@ export type EventRow = {
   override?: AppliedOverride | null;
 } & ShareInfo;
 
+/** Spostamento di una singola occorrenza di una serie di Google o iCloud, fatto nell'app (D78). */
+export type OccurrenceOverride = {
+  id: string;
+  event_id: string;
+  original_start: string;
+  new_start_at: string;
+  new_end_at: string | null;
+  base_etag: string | null;
+  updated_at?: string | null;
+};
+
 export type EventException = {
   id: string;
   event_id: string;
