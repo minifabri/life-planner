@@ -1,4 +1,5 @@
 import type { MovieDraft } from "./movies";
+import type { Discovered } from "./suggest";
 
 /**
  * Le risposte della Edge Function `tmdb` (D78), lette con cautela: il client non si fida della forma dei dati
@@ -90,4 +91,22 @@ export function suggestionSeeds(movies: readonly { tmdb_id: number | null; statu
     .slice(0, 3)
     .map((m) => m.tmdb_id as number);
   return { seeds, exclude };
+}
+
+/** I film nuovi di «Suggeriscimi un film»: con generi, voto e, se vengono da un consiglio, il film visto di partenza. */
+export function parseSuggestions(value: unknown): Discovered[] {
+  if (!Array.isArray(value)) return [];
+  const out: Discovered[] = [];
+  for (const r of parseResults(value)) {
+    const raw = (value as unknown[]).find((v) => isObject(v) && v.id === r.id) as Record<string, unknown>;
+    const rating = typeof raw.rating === "number" && raw.rating >= 0 && raw.rating <= 10 ? Math.round(raw.rating * 10) / 10 : null;
+    const because = int(raw.because);
+    out.push({
+      draft: draftFromResult(r),
+      genreIds: Array.isArray(raw.genre_ids) ? raw.genre_ids.filter((g): g is number => int(g) !== null) : [],
+      rating,
+      because: because !== null && because > 0 ? because : null,
+    });
+  }
+  return out;
 }

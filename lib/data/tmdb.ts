@@ -1,5 +1,6 @@
 import { getSupabase } from "../supabase/client";
-import { parseInfo, parseResults, type MovieInfo, type SearchResult } from "../movies/tmdb";
+import { parseInfo, parseResults, parseSuggestions, type MovieInfo, type SearchResult } from "../movies/tmdb";
+import type { Discovered, DiscoverRequest } from "../movies/suggest";
 
 /**
  * TMDB passa dalla Edge Function `tmdb` (D78): il token sta in Vault e non arriva mai al client.
@@ -31,4 +32,9 @@ export async function fetchMovieInfo(id: number): Promise<MovieInfo | null> {
 export async function suggestMovies(seeds: number[], exclude: number[]): Promise<{ results: SearchResult[]; from: "recommendations" | "trending" }> {
   const data = await call({ action: "suggest", seeds, exclude });
   return { results: parseResults(data.results), from: data.from === "trending" ? "trending" : "recommendations" };
+}
+
+/** Film nuovi per «Suggeriscimi un film» (D79): genere, durata, epoca, streaming e consigli «simili a …». */
+export async function discoverMovies(request: DiscoverRequest): Promise<Discovered[]> {
+  return parseSuggestions((await call({ action: "discover", ...request })).results);
 }

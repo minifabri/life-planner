@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { MovieAddSheet } from "@/components/movies/movie-add-sheet";
 import { MovieSheet } from "@/components/movies/movie-sheet";
 import { Poster } from "@/components/movies/poster";
+import { SuggestSheet } from "@/components/movies/suggest-sheet";
 import { TonightSheet } from "@/components/movies/tonight-sheet";
 import { ListTabs, SublistHeader } from "@/components/shopping/sublists";
 import { Button, Segmented } from "@/components/ui/form";
@@ -34,6 +35,7 @@ export default function MoviesPage() {
   const [view, setView] = useState<MovieView>("to_watch");
   const [adding, setAdding] = useState(false);
   const [tonight, setTonight] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const toWatch = tab ? moviesIn(movies, tab.id, "to_watch") : [];
@@ -74,6 +76,7 @@ export default function MoviesPage() {
             </span>
           </Button>
         ) : null}
+        {tab ? <Button onClick={() => setSuggesting(true)}>Suggeriscimi un film</Button> : null}
         {toWatch.length > 0 ? <Button onClick={() => setTonight(true)}>Stasera cosa guardiamo?</Button> : null}
       </div>
 
@@ -106,6 +109,18 @@ export default function MoviesPage() {
       )}
 
       {adding && tab ? <MovieAddSheet listId={tab.id} movies={movies} onClose={() => setAdding(false)} /> : null}
+      {suggesting && tab ? (
+        <SuggestSheet
+          listId={tab.id}
+          movies={movies.filter((m) => m.list_id === tab.id)}
+          canEdit={canEdit}
+          onClose={() => setSuggesting(false)}
+          onOpen={(m) => {
+            setSuggesting(false);
+            setOpenId(m.id);
+          }}
+        />
+      ) : null}
       {tonight ? (
         <TonightSheet
           toWatch={toWatch}
