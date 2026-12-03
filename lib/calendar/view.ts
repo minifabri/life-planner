@@ -188,6 +188,11 @@ export function canMoveEvent(event: Pick<EventRow, "source" | "rrule" | "foreign
   return event.source === "app" && !event.rrule && !event.foreign;
 }
 
+/** Di una serie creata nell'app si sposta una sola occorrenza (un'eccezione della serie): evento con orario, ripetuto, proprio e non riservato. */
+export function canMoveOccurrence(event: Pick<EventRow, "source" | "rrule" | "foreign" | "all_day" | "start_at" | "is_private">): boolean {
+  return event.source === "app" && !!event.rrule && !event.foreign && !event.all_day && !!event.start_at && !event.is_private;
+}
+
 function shiftInstant(iso: string, days: number, tz: string): string {
   const instant = new Date(iso);
   // Si sposta il giorno e si tiene l'ora locale: il cambio dell'ora non sposta l'appuntamento.

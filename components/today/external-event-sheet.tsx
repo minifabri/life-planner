@@ -5,11 +5,12 @@ import { SharePanel } from "@/components/sharing/share-panel";
 import { Button, Field, Segmented, inputClass } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
+import { OccurrenceMoveSheet, OccurrencePanel, seriesDurationMs } from "@/components/today/occurrence-move";
 import { KindIcon } from "@/components/today/quiet-events";
-import { clearOccurrenceOverride, clearOverride, keepOverride, saveOccurrenceOverride, saveOverride } from "@/lib/data/api";
-import { useAreas, useInvalidateDay, useOffline } from "@/lib/data/hooks";
 import { addDays, atLocalTime, localTimeString } from "@/lib/dates/local";
 import { localDateString } from "@/lib/dates/today";
+import { clearOccurrenceOverride, clearOverride, keepOverride, saveOccurrenceOverride, saveOverride } from "@/lib/data/api";
+import { useAreas, useInvalidateDay, useOffline } from "@/lib/data/hooks";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
 import type { Occurrence } from "@/lib/events/day";
 import { canOverride, canOverrideOccurrences, canOverrideTime, FIELD_LABEL, overrideRow, type OverridableFields } from "@/lib/events/overrides";
@@ -31,13 +32,6 @@ function fieldsOf(e: EventRow): OverridableFields {
  * attenzione) senza toccare l'originale: la modifica sta a parte, resta anche dopo la sync e si toglie con "Ripristina originale".
  * La modifica vale solo nell'app: su Google o nel Calendario dell'iPhone l'evento resta com'è.
  */
-/** "sab 12 dic, 09:00–10:30": giorno e orario di un'occorrenza, nel fuso dell'evento. */
-function occurrenceLabel(start: Date, end: Date | null, tz: string): string {
-  const day = new Intl.DateTimeFormat("it-IT", { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(start).replace(/\./g, "");
-  const from = localTimeString(start, tz);
-  return `${day}, ${end ? `${from}–${localTimeString(end, tz)}` : from}`;
-}
-
 export function ExternalEventSheet({ event, occurrence, onClose }: { event: EventRow; occurrence?: Occurrence; onClose: () => void }) {
   const [editing, setEditing] = useState(false);
   const [movingOccurrence, setMovingOccurrence] = useState(false);
@@ -55,13 +49,8 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
   // Una serie si sposta occorrenza per occorrenza (D81): lo spostamento resta nell'app e vale solo per quella.
   const occ = canOverrideOccurrences(event) && occurrence?.start ? occurrence : null;
   const occMoved = !!occ?.exceptionId?.startsWith("occ:");
-  const durationMs = event.start_at && event.end_at ? new Date(event.end_at).getTime() - new Date(event.start_at).getTime() : 0;
+  const durationMs = seriesDurationMs(event);
   const occStart = occ?.start ?? null;
-  const [occForm, setOccForm] = useState(() => ({
-    date: occStart ? localDateString(occStart, event.tz) : "",
-    startTime: occStart ? localTimeString(occStart, event.tz) : "",
-    endTime: occ?.end && event.end_at ? localTimeString(occ.end, event.tz) : "",
-  }));
   const original = override?.original ?? fieldsOf(event);
 
   const start = event.start_at ? new Date(event.start_at) : null;
@@ -142,12 +131,9 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
     );
   }
 
-  function saveOccurrence() {
+  function saveOccurrence(newStart: Date, newEnd: Date | null) {
     if (!occ || !occStart) return;
     if (offline) return setError("Per spostare un’occorrenza serve la connessione.");
-    if (!occForm.date || !occForm.startTime) return setError("Scegli giorno e orario di inizio.");
-    const newStart = atLocalTime(occForm.date, occForm.startTime, event.tz);
-    const newEnd = occForm.endTime ? atLocalTime(occForm.endTime > occForm.startTime ? occForm.date : addDays(occForm.date, 1), occForm.endTime, event.tz) : null;
     const previous = occMoved && occ.end !== undefined ? { start: occStart, end: occ.end } : null;
     const backToOriginal = newStart.getTime() === occ.originalStart.getTime() && (newEnd ? newEnd.getTime() - newStart.getTime() === durationMs : !event.end_at);
     void run(
@@ -183,44 +169,16 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
 
   if (movingOccurrence && occ && occStart) {
     return (
-      <Sheet title="Sposta questa occorrenza" isOpen onClose={onClose}>
-        <p className="text-sm text-text-2">
-          {displayTitle(event)}: ora {occurrenceLabel(occStart, occ.end, event.tz)}. Le altre occorrenze non cambiano.
-        </p>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveOccurrence();
-          }}
-        >
-          <Field label="Giorno" htmlFor="occ-date">
-            <input id="occ-date" type="date" required value={occForm.date} onChange={(e) => setOccForm({ ...occForm, date: e.target.value })} className={inputClass} />
-          </Field>
-          <div className="flex gap-3">
-            <Field label="Inizio" htmlFor="occ-start">
-              <input id="occ-start" type="time" required value={occForm.startTime} onChange={(e) => setOccForm({ ...occForm, startTime: e.target.value })} className={inputClass} />
-            </Field>
-            <Field label="Fine (facoltativa)" htmlFor="occ-end">
-              <input id="occ-end" type="time" value={occForm.endTime} onChange={(e) => setOccForm({ ...occForm, endTime: e.target.value })} className={inputClass} />
-            </Field>
-          </div>
-          <p className="text-xs text-text-3">Lo spostamento resta solo nell’app: {event.source === "icloud" ? "nel Calendario dell’iPhone" : "su Google"} l’occorrenza resta com’è. Per salvarlo serve la connessione.</p>
-          {error ? (
-            <p role="alert" className="text-sm text-gold">
-              {error}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="primary" disabled={busy}>
-              Sposta
-            </Button>
-            <Button variant="quiet" disabled={busy} onClick={() => setMovingOccurrence(false)}>
-              Annulla
-            </Button>
-          </div>
-        </form>
-      </Sheet>
+      <OccurrenceMoveSheet
+        event={event}
+        occurrence={occ}
+        note={`Lo spostamento resta solo nell’app: ${event.source === "icloud" ? "nel Calendario dell’iPhone" : "su Google"} l’occorrenza resta com’è. Per salvarlo serve la connessione.`}
+        busy={busy}
+        error={error}
+        onSubmit={saveOccurrence}
+        onCancel={() => setMovingOccurrence(false)}
+        onClose={onClose}
+      />
     );
   }
 
@@ -235,28 +193,7 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
         {event.location ? <p className="text-sm text-text-2">{event.location}</p> : null}
         {event.notes ? <p className="whitespace-pre-wrap text-sm text-text-2">{event.notes}</p> : null}
 
-        {occ && occStart ? (
-          <div className="flex flex-col gap-2 rounded-xl border border-line-2 px-3 py-2.5 text-sm">
-            <p>
-              Questa occorrenza: <span className="font-medium">{occurrenceLabel(occStart, occ.end, event.tz)}</span>
-            </p>
-            {occMoved ? (
-              <p className="text-xs text-text-3">
-                Spostata nell’app. Originale: {occurrenceLabel(occ.originalStart, event.end_at ? new Date(occ.originalStart.getTime() + durationMs) : null, event.tz)}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} onClick={() => setMovingOccurrence(true)}>
-                Sposta questa occorrenza
-              </Button>
-              {occMoved ? (
-                <Button variant="quiet" disabled={busy} onClick={restoreOccurrence}>
-                  Ripristina occorrenza
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+        {occ ? <OccurrencePanel event={event} occurrence={occ} moved={occMoved} busy={busy} onMove={() => setMovingOccurrence(true)} onRestore={restoreOccurrence} /> : null}
 
         {override ? (
           <div className="flex flex-col gap-1 rounded-xl border border-line-2 bg-surface-2 px-3 py-2.5 text-sm">

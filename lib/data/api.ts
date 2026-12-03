@@ -413,6 +413,43 @@ export async function cancelOccurrence(event: Pick<EventRow, "id" | "is_private"
   ]);
 }
 
+/**
+ * Sposta una sola occorrenza di una serie creata nell'app: è un'eccezione della serie (`event_exceptions`), che nessuna sync
+ * riscrive. Passa dalla outbox, quindi funziona anche senza rete. Le altre occorrenze e la serie non cambiano.
+ */
+export async function moveOccurrence(event: Pick<EventRow, "id" | "is_private">, originalStart: Date, newStart: Date, newEnd: Date | null): Promise<void> {
+  await writer(event.is_private)([
+    {
+      kind: "insert",
+      table: "event_exceptions",
+      row: {
+        id: uuidv7(),
+        event_id: event.id,
+        original_start: originalStart.toISOString(),
+        cancelled: false,
+        new_start_at: newStart.toISOString(),
+        new_end_at: newEnd?.toISOString() ?? null,
+      },
+      onConflict: "event_id,original_start",
+      merge: true,
+    },
+  ]);
+}
+
+/** Rimette l'occorrenza dov'era: toglie l'eccezione. */
+export async function resetOccurrence(event: Pick<EventRow, "id" | "is_private">, originalStart: Date): Promise<void> {
+  await writer(event.is_private)([
+    {
+      kind: "delete",
+      table: "event_exceptions",
+      where: [
+        ["event_id", "eq", event.id],
+        ["original_start", "eq", originalStart.toISOString()],
+      ],
+    },
+  ]);
+}
+
 export async function fetchLogCategories(): Promise<LogCategory[]> {
   return check(
     await getSupabase()

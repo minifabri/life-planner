@@ -12,14 +12,14 @@ import { KindIcon } from "@/components/today/quiet-events";
 import { Icon } from "@/components/ui/icon";
 import { Diamond } from "@/components/ui/marks";
 import { useToast } from "@/components/ui/toast";
-import { canMoveEvent, dayHighlights, freeLabel, instantAtMinute, minutesToTime, moveEventPatch, periodTasks, weekDays, type Placement } from "@/lib/calendar/view";
+import { canMoveEvent, canMoveOccurrence, dayHighlights, freeLabel, instantAtMinute, minutesToTime, moveEventPatch, periodTasks, weekDays, type Placement } from "@/lib/calendar/view";
 import { addDays, dueLabel, localTimeString, shortDate, weekStart, weekdayName, type LocalDate } from "@/lib/dates/local";
 import { daySigns, signsText } from "@/lib/days/marks";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
 import { WorkoutIcon } from "@/components/workouts/workout-row";
 import { WorkoutSheet } from "@/components/workouts/workout-sheet";
 import { useInvalidateDay, useProfile, useTimezone, useToday } from "@/lib/data/hooks";
-import { clearOccurrenceOverride, saveOccurrenceOverride, saveOverride, updateTask } from "@/lib/data/api";
+import { clearOccurrenceOverride, moveOccurrence, resetOccurrence, saveOccurrenceOverride, saveOverride, updateTask } from "@/lib/data/api";
 import { currentOverrideRow, retimedOverrideRow } from "@/lib/events/overrides";
 
 export default function WeekPage() {
@@ -85,6 +85,20 @@ export default function WeekPage() {
     const start_at = instantAtMinute(to.day, to.startMin, e.tz).toISOString();
     // Un evento senza fine resta senza fine finché non lo si allunga.
     const end_at = e.end_at || mode === "resize" ? instantAtMinute(to.day, to.endMin, e.tz).toISOString() : null;
+    // Serie creata nell'app: si sposta solo questa occorrenza (un'eccezione della serie); passa dalla outbox, quindi anche senza rete.
+    if (e.rrule && canMoveOccurrence(e)) {
+      const occ = target.occurrence;
+      const newStart = new Date(start_at);
+      const newEnd = end_at ? new Date(end_at) : null;
+      const durationMs = e.start_at && e.end_at ? new Date(e.end_at).getTime() - new Date(e.start_at).getTime() : 0;
+      const original = newStart.getTime() === occ.originalStart.getTime() && (newEnd ? newEnd.getTime() - newStart.getTime() === durationMs : !e.end_at);
+      const previous = occ.exceptionId && occ.start ? { start: occ.start, end: occ.end } : null;
+      const undo = () => void (previous ? moveOccurrence(e, occ.originalStart, previous.start, previous.end) : resetOccurrence(e, occ.originalStart)).catch(failed);
+      void (original ? resetOccurrence(e, occ.originalStart) : moveOccurrence(e, occ.originalStart, newStart, newEnd))
+        .then(() => done(e.title, undo, "solo questa occorrenza"))
+        .catch(failed);
+      return;
+    }
     // Serie di Google o iCloud: si sposta solo questa occorrenza, nell'app (D81).
     if (e.rrule) {
       if (cal.offline) {

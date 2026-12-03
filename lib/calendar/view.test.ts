@@ -10,6 +10,7 @@ import {
   freeLabel,
   hourRange,
   layoutBlocks,
+  canMoveOccurrence,
   dragPlacement,
   instantAtMinute,
   minutesToTime,
@@ -353,5 +354,19 @@ describe("trascinamento nella griglia", () => {
     expect(minutesToTime(24 * 60)).toBe("24:00");
     expect(instantAtMinute("2026-12-03", 9 * 60 + 30, "Europe/Rome").toISOString()).toBe("2026-12-03T08:30:00.000Z");
     expect(instantAtMinute("2026-12-03", 24 * 60, "Europe/Rome").toISOString()).toBe("2026-12-03T23:00:00.000Z");
+  });
+});
+
+describe("spostare una sola occorrenza di una serie dell'app", () => {
+  const serie = { source: "app", rrule: "FREQ=WEEKLY", foreign: undefined, all_day: false, start_at: "2026-12-07T09:00:00Z", is_private: false } as const;
+  it("vale per le serie proprie con orario", () => {
+    expect(canMoveOccurrence(serie)).toBe(true);
+  });
+  it("non per eventi singoli, di tutto il giorno, riservati, condivisi o di altri calendari", () => {
+    expect(canMoveOccurrence({ ...serie, rrule: null })).toBe(false);
+    expect(canMoveOccurrence({ ...serie, all_day: true })).toBe(false);
+    expect(canMoveOccurrence({ ...serie, is_private: true })).toBe(false);
+    expect(canMoveOccurrence({ ...serie, foreign: true })).toBe(false);
+    expect(canMoveOccurrence({ ...serie, source: "gcal" })).toBe(false);
   });
 });

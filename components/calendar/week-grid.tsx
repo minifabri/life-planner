@@ -11,6 +11,7 @@ import type { EditorDraft, EditorTarget } from "@/components/today/item-editor";
 import { SharedMark } from "@/components/sharing/shared-mark";
 import {
   canMoveEvent,
+  canMoveOccurrence,
   DRAG_STEP_MIN,
   dragPlacement,
   hourRange,
@@ -45,8 +46,8 @@ export type RetimeMode = "move" | "resize";
 /** Solo ciò che si può cambiare: eventi singoli dell'app o di altri calendari (con la modifica locale, D81) e attività con orario aperte e proprie. */
 function eventRetimable(event: Occurrence["event"]): boolean {
   if (event.is_private || event.all_day) return false;
-  // Di una serie esterna si sposta una sola occorrenza (D81); le serie dell'app e le altre non si trascinano.
-  if (event.rrule) return canOverrideOccurrences(event);
+  // Di una serie (esterna, D81, o creata nell'app) si sposta una sola occorrenza; le altre serie non si trascinano.
+  if (event.rrule) return canOverrideOccurrences(event) || canMoveOccurrence(event);
   return canMoveEvent(event) || (canOverride(event) && canOverrideTime(event));
 }
 function taskRetimable(task: Task): boolean {
