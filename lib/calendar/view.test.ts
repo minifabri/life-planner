@@ -10,8 +10,12 @@ import {
   freeLabel,
   hourRange,
   layoutBlocks,
+  dragPlacement,
+  instantAtMinute,
+  minutesToTime,
   monthGrid,
   moveEventPatch,
+  outsideHours,
   periodTasks,
   slotAt,
   timedBlocks,
@@ -213,6 +217,21 @@ describe("griglia oraria", () => {
     ]);
   });
 
+  it("i blocchi sovrapposti ma con inizi distanti si sovrappongono a cascata, così il titolo di ognuno resta leggibile", () => {
+    const placed = layoutBlocks([block("lezione", 900, 1020), block("dentista", 960, 990)], 0);
+    expect(placed.map((b) => [b.key, b.lane, b.lanes, b.cascade])).toEqual([
+      ["lezione", 0, 2, true],
+      ["dentista", 1, 2, true],
+    ]);
+  });
+
+  it("con inizi vicini, o troppe corsie, i blocchi restano affiancati", () => {
+    const vicini = layoutBlocks([block("a", 900, 960), block("b", 910, 960)], 0);
+    expect(vicini.map((b) => b.cascade)).toEqual([false, false]);
+    const molti = layoutBlocks([0, 1, 2, 3, 4].map((i) => block(`b${i}`, 600 + i * 40, 900)), 0);
+    expect(molti.every((b) => !b.cascade)).toBe(true);
+  });
+
   it("un blocco senza durata occupa comunque lo spazio minimo", () => {
     const placed = layoutBlocks([block("a", 540, 540), block("b", 560, 620)], 45);
     expect(placed.map((b) => [b.key, b.endMin, b.lane, b.lanes])).toEqual([
@@ -221,9 +240,18 @@ describe("griglia oraria", () => {
     ]);
   });
 
-  it("le ore mostrate si allargano a ciò che c'è", () => {
-    expect(hourRange([])).toEqual({ startHour: 8, endHour: 20 });
-    expect(hourRange([block("presto", 390, 450), block("tardi", 1260, 1350)])).toEqual({ startHour: 6, endHour: 23 });
+  it("la griglia ha una finestra fissa e non si allarga agli elementi notturni", () => {
+    expect(hourRange()).toEqual({ startHour: 7, endHour: 22 });
+    expect(hourRange(6, 23)).toEqual({ startHour: 6, endHour: 23 });
+    expect(hourRange(30, 3)).toEqual({ startHour: 12, endHour: 13 });
+  });
+
+  it("gli elementi fuori finestra vanno nelle fasce, quelli che sconfinano restano dentro", () => {
+    const blocks = [block("notte", 0, 60), block("sconfina", 360, 480), block("giorno", 600, 660), block("tardi", 1320, 1380), block("finisce alle 7", 400, 420)];
+    const { before, inside, after } = outsideHours(blocks, 7, 22);
+    expect(before.map((b) => b.key)).toEqual(["notte", "finisce alle 7"]);
+    expect(inside.map((b) => b.key)).toEqual(["sconfina", "giorno"]);
+    expect(after.map((b) => b.key)).toEqual(["tardi"]);
   });
 
   it("i blocchi di un giorno sono eventi con orario e attività con orario", () => {
@@ -288,5 +316,42 @@ describe("slotAt", () => {
   it("resta dentro la giornata", () => {
     expect(slotAt(-600, 8)).toEqual({ start: "00:00", end: "01:00" });
     expect(slotAt(16 * 60, 8)).toEqual({ start: "23:30", end: "23:59" });
+  });
+});
+
+describe("trascinamento nella griglia", () => {
+  const origin = { day: "2026-12-03", startMin: 600, endMin: 660 };
+
+  it("spostare mantiene la durata e arrotonda al quarto d'ora", () => {
+    expect(dragPlacement(origin, "move", { day: "2026-12-03", min: 7 * 60 + 40 }, 20)).toEqual({ day: "2026-12-03", startMin: 7 * 60 + 15, endMin: 7 * 60 + 15 + 60 });
+  });
+
+  it("si può cambiare giorno e il blocco resta dentro la giornata", () => {
+    expect(dragPlacement(origin, "move", { day: "2026-12-05", min: 23 * 60 + 50 }, 0)).toEqual({ day: "2026-12-05", startMin: 23 * 60, endMin: 24 * 60 });
+    expect(dragPlacement(origin, "move", { day: "2026-12-04", min: -30 }, 0)).toMatchObject({ day: "2026-12-04", startMin: 0, endMin: 60 });
+  });
+
+  it("un blocco senza durata resta senza durata", () => {
+    expect(dragPlacement({ day: "2026-12-03", startMin: 600, endMin: 600 }, "move", { day: "2026-12-03", min: 735 }, 0)).toEqual({ day: "2026-12-03", startMin: 735, endMin: 735 });
+  });
+
+  it("ridimensionare muove solo la fine, almeno un passo dopo l'inizio, nello stesso giorno", () => {
+    expect(dragPlacement(origin, "resize", { day: "2026-12-04", min: 11 * 60 + 40 })).toEqual({ day: "2026-12-03", startMin: 600, endMin: 11 * 60 + 45 });
+    expect(dragPlacement(origin, "resize", { day: "2026-12-03", min: 300 })).toEqual({ day: "2026-12-03", startMin: 600, endMin: 615 });
+    expect(dragPlacement(origin, "resize", { day: "2026-12-03", min: 5000 }).endMin).toBe(24 * 60);
+  });
+
+  it("ridimensionando si parte dalla fine vera, anche se il blocco è disegnato più alto", () => {
+    // Un blocco di 30 minuti (10:00–10:30) è disegnato come se ne durasse 50: lo si afferra a 10:50.
+    const short = { day: "2026-12-03", startMin: 600, endMin: 630 };
+    expect(dragPlacement(short, "resize", { day: "2026-12-03", min: 650 }, 20)).toEqual({ day: "2026-12-03", startMin: 600, endMin: 630 });
+    expect(dragPlacement(short, "resize", { day: "2026-12-03", min: 710 }, 20)).toEqual({ day: "2026-12-03", startMin: 600, endMin: 690 });
+  });
+
+  it("minuti e istanti", () => {
+    expect(minutesToTime(0)).toBe("00:00");
+    expect(minutesToTime(24 * 60)).toBe("24:00");
+    expect(instantAtMinute("2026-12-03", 9 * 60 + 30, "Europe/Rome").toISOString()).toBe("2026-12-03T08:30:00.000Z");
+    expect(instantAtMinute("2026-12-03", 24 * 60, "Europe/Rome").toISOString()).toBe("2026-12-03T23:00:00.000Z");
   });
 });

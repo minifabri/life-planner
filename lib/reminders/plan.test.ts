@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { atLocalTime } from "../dates/local";
-import type { EventException, EventRow } from "../supabase/types";
+import type { EventException, EventOverride, EventRow, OccurrenceOverride } from "../supabase/types";
 import { afterQuietHours, inQuietHours, planReminders, type PlanInput, type PlanTask, type ReminderSettings } from "./plan";
 
 const TZ = "Europe/Rome";
@@ -292,6 +292,55 @@ describe("eventi", () => {
   it("bassa o eliminato: niente", () => {
     expect(planDay({ events: [event({ attention: "low" })] }, "2026-10-12")).toEqual([]);
     expect(planDay({ events: [event({ deleted_at: "2026-10-02T00:00:00Z" })] }, "2026-10-12")).toEqual([]);
+  });
+});
+
+describe("eventi con modifiche locali (D81)", () => {
+  const google = (patch: Partial<EventRow> = {}) => event({ source: "gcal", gcal_calendar_id: "c", gcal_event_id: "g", gcal_etag: "v1", ...patch });
+  const override = (patch: Partial<EventOverride>): EventOverride => ({
+    id: "o1", event_id: "e1", changed: [], title: null, notes: null, location: null, start_at: null, end_at: null, area_id: null, attention: null, base_etag: "v1", updated_at: "2026-10-02T08:00:00Z", ...patch,
+  });
+
+  it("avvisa all'orario modificato, non a quello originale", () => {
+    const o = override({ changed: ["time"], start_at: at("2026-10-12", "17:30").toISOString(), end_at: at("2026-10-12", "18:30").toISOString() });
+    const out = planDay({ events: [google()], overrides: [o] }, "2026-10-12");
+    expect(out.map((r) => [r.fireAt, r.body])).toEqual([[at("2026-10-12", "17:30"), "Oggi alle 17:30"]]);
+  });
+
+  it("segue anche il luogo e l'attenzione modificati", () => {
+    const o = override({ changed: ["location", "attention"], location: "Sala riunioni", attention: "high" });
+    const out = planDay({ events: [google({ attention: "low" })], overrides: [o] }, "2026-10-11");
+    expect(out.map((r) => [r.fireAt, r.body])).toEqual([[at("2026-10-11", "15:00"), "Domani alle 15:00 · Sala riunioni"]]);
+  });
+
+  it("l'attenzione alzata fa avvisare un evento che di base non avvisava", () => {
+    expect(planDay({ events: [google({ attention: "low" })] }, "2026-10-12")).toEqual([]);
+    const o = override({ changed: ["attention"], attention: "medium" });
+    expect(planDay({ events: [google({ attention: "low" })], overrides: [o] }, "2026-10-12")).toHaveLength(1);
+  });
+
+  it("spostato a un orario già passato: niente notifica in ritardo", () => {
+    const o = override({ changed: ["time"], start_at: at("2026-10-12", "09:00").toISOString(), end_at: null, updated_at: at("2026-10-12", "10:00").toISOString() });
+    expect(plan({ events: [google()], overrides: [o] }, at("2026-10-12", "09:30"), at("2026-10-12", "23:59"))).toEqual([]);
+  });
+
+  it("una sola occorrenza di una serie spostata nell'app avvisa al nuovo orario, le altre no (D81)", () => {
+    // Serie settimanale del lunedì alle 15:00; l'occorrenza del 19 ottobre passa a mercoledì 21 alle 17:30.
+    const series = google({ rrule: "FREQ=WEEKLY;BYDAY=MO", start_at: at("2026-10-12", "15:00").toISOString(), end_at: at("2026-10-12", "16:00").toISOString() });
+    const moved: OccurrenceOverride = {
+      id: "x1", event_id: "e1", original_start: at("2026-10-19", "15:00").toISOString(), new_start_at: at("2026-10-21", "17:30").toISOString(),
+      new_end_at: at("2026-10-21", "18:30").toISOString(), base_etag: "v1", updated_at: "2026-10-02T08:00:00Z",
+    };
+    expect(planDay({ events: [series], occurrenceOverrides: [moved] }, "2026-10-19")).toEqual([]);
+    expect(planDay({ events: [series], occurrenceOverrides: [moved] }, "2026-10-21").map((r) => [r.fireAt, r.body])).toEqual([[at("2026-10-21", "17:30"), "Oggi alle 17:30"]]);
+    // Le altre occorrenze restano al loro orario.
+    expect(planDay({ events: [series], occurrenceOverrides: [moved] }, "2026-10-26").map((r) => r.fireAt)).toEqual([at("2026-10-26", "15:00")]);
+  });
+
+  it("senza modifiche o per un evento dell'app non cambia nulla", () => {
+    const o = override({ changed: ["time"], start_at: at("2026-10-12", "17:30").toISOString(), end_at: null });
+    expect(planDay({ events: [event({})], overrides: [o] }, "2026-10-12").map((r) => r.fireAt)).toEqual([at("2026-10-12", "15:00")]);
+    expect(planDay({ events: [google()], overrides: [] }, "2026-10-12").map((r) => r.fireAt)).toEqual([at("2026-10-12", "15:00")]);
   });
 });
 

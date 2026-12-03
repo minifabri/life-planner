@@ -135,6 +135,13 @@ function eventsForDay(events, exceptions, day, tz = DEFAULT_TZ) {
       starts = occurrenceDates(event.rrule, startDate, addDays(day, -1), addDays(day, 1)).map(
         (d) => atLocalTime(d, wallTime, event.tz)
       );
+      if (exMap) {
+        for (const ex of exMap.values()) {
+          if (ex.cancelled || !ex.new_start_at) continue;
+          const original = new Date(ex.original_start);
+          if (!starts.some((s) => s.getTime() === original.getTime())) starts.push(original);
+        }
+      }
     } else {
       starts = [firstStart];
     }
@@ -154,13 +161,100 @@ function eventsForDay(events, exceptions, day, tz = DEFAULT_TZ) {
         originalStart,
         startTime: start >= dayStart ? localTimeString(start, tz) : "00:00",
         endTime: event.end_at || ex?.new_end_at ? localTimeString(end, tz) : null,
-        durationMin: durationMs ? Math.round((Math.min(end.getTime(), dayEnd.getTime()) - Math.max(start.getTime(), dayStart.getTime())) / 6e4) : null
+        durationMin: durationMs ? Math.round((Math.min(end.getTime(), dayEnd.getTime()) - Math.max(start.getTime(), dayStart.getTime())) / 6e4) : null,
+        exceptionId: ex?.new_start_at ? ex.id : null
       });
     }
   }
   return out.sort(
     (a, b) => Number(b.allDay) - Number(a.allDay) || (a.startTime ?? "").localeCompare(b.startTime ?? "")
   );
+}
+
+// lib/events/overrides.ts
+function canOverride(event) {
+  return (event.source === "gcal" || event.source === "icloud") && !event.foreign;
+}
+function canOverrideTime(event) {
+  return !event.rrule && !event.all_day && !!event.start_at;
+}
+function sourceEtag(event) {
+  return event.gcal_etag ?? event.icloud_etag ?? null;
+}
+function fieldsOf(event) {
+  return {
+    title: event.title,
+    notes: event.notes,
+    location: event.location,
+    start_at: event.start_at,
+    end_at: event.end_at,
+    area_id: event.area_id,
+    attention: event.attention
+  };
+}
+function applyOverrides(events, overrides) {
+  if (overrides.length === 0) return events;
+  const byEvent = new Map(overrides.map((o) => [o.event_id, o]));
+  return events.map((event) => {
+    const o = byEvent.get(event.id);
+    if (!o || !canOverride(event) || o.changed.length === 0) return event;
+    const has = (f) => o.changed.includes(f);
+    const withTime = has("time") && canOverrideTime(event) && !!o.start_at;
+    const etag = sourceEtag(event);
+    const applied = {
+      changed: o.changed.filter((f) => f !== "time" || withTime),
+      original: fieldsOf(event),
+      stale: !!o.base_etag && !!etag && o.base_etag !== etag
+    };
+    return {
+      ...event,
+      title: has("title") && o.title ? o.title : event.title,
+      notes: has("notes") ? o.notes || null : event.notes,
+      location: has("location") ? o.location || null : event.location,
+      start_at: withTime ? o.start_at : event.start_at,
+      end_at: withTime ? o.end_at : event.end_at,
+      area_id: has("area") ? o.area_id : event.area_id,
+      attention: has("attention") && o.attention ? o.attention : event.attention,
+      override: applied,
+      // L'ultima modifica è la più recente tra l'evento e la modifica locale.
+      updated_at: o.updated_at && o.updated_at > event.updated_at ? o.updated_at : event.updated_at
+    };
+  });
+}
+function overrideIdsMovedInto(overrides, have, from, until) {
+  const [start, end] = [new Date(from).getTime(), new Date(until).getTime()];
+  return overrides.filter((o) => {
+    if (have.has(o.event_id) || !o.changed.includes("time") || !o.start_at) return false;
+    const at = new Date(o.start_at).getTime();
+    return at >= start && at < end;
+  }).map((o) => o.event_id);
+}
+var sameInstant = (a, b) => new Date(a).getTime() === new Date(b).getTime();
+function mergeOccurrenceOverrides(exceptions, overrides) {
+  if (overrides.length === 0) return exceptions;
+  const rest = exceptions.filter((ex) => !overrides.some((o) => o.event_id === ex.event_id && sameInstant(o.original_start, ex.original_start)));
+  return [
+    ...rest,
+    ...overrides.map((o) => ({
+      id: `occ:${o.id}`,
+      event_id: o.event_id,
+      original_start: o.original_start,
+      cancelled: false,
+      new_start_at: o.new_start_at,
+      new_end_at: o.new_end_at
+    }))
+  ];
+}
+function touchedByOccurrences(events, overrides) {
+  if (overrides.length === 0) return events;
+  const latest = /* @__PURE__ */ new Map();
+  for (const o of overrides) {
+    if (o.updated_at && o.updated_at > (latest.get(o.event_id) ?? "")) latest.set(o.event_id, o.updated_at);
+  }
+  return events.map((e) => {
+    const at = latest.get(e.id);
+    return at && at > e.updated_at ? { ...e, updated_at: at } : e;
+  });
 }
 
 // lib/private/items.ts
@@ -447,9 +541,11 @@ function enabled(attention, s) {
   return attention === "high" ? s.notify_high : attention === "medium" ? s.notify_medium : false;
 }
 function planReminders(input, from, to) {
-  const { settings: s, exceptions } = input;
+  const { settings: s } = input;
+  const occurrenceOverrides = input.occurrenceOverrides ?? [];
+  const exceptions = mergeOccurrenceOverrides(input.exceptions, occurrenceOverrides);
   const tasks = input.tasks.map((t) => neutralized(t, PRIVATE_TASK_TITLE));
-  const events = input.events.map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
+  const events = touchedByOccurrences(applyOverrides(input.events, input.overrides ?? []), occurrenceOverrides).map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
   const tz = s.timezone;
   const morning = trimTime(s.morning_overview_time);
   const evening = trimTime(s.evening_review_time);
@@ -680,5 +776,6 @@ function planReminders(input, from, to) {
 export {
   afterQuietHours,
   inQuietHours,
+  overrideIdsMovedInto,
   planReminders
 };

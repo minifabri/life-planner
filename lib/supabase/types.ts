@@ -18,6 +18,9 @@ export type Profile = {
   weather_lon: number | null;
   /** Tour guidati già visti o saltati (lib/tour/tour.ts). */
   tours_seen: string[];
+  /** Finestra oraria della Settimana su desktop: prima e ultima ora mostrate (7 e 22 di default). */
+  week_start_hour: number;
+  week_end_hour: number;
 } & NotificationPrefs;
 
 /** Preferenze delle notifiche (technical-design.md, 7.2). Gli orari sono "HH:mm:ss". */
@@ -128,6 +131,34 @@ export type Workout = {
  */
 export type EventKind = "event" | "shipment" | "birthday" | "appointment" | "travel" | "stay" | "ticket" | "reservation" | "deadline";
 
+/** Campi di un evento esterno che si possono cambiare nell'app (D81). */
+export type OverrideField = "title" | "notes" | "location" | "time" | "area" | "attention";
+
+/** Riga di `event_overrides`: solo i campi in `changed` contano, gli altri sono ignorati anche se pieni. */
+export type EventOverride = {
+  id: string;
+  event_id: string;
+  changed: OverrideField[];
+  title: string | null;
+  notes: string | null;
+  location: string | null;
+  start_at: string | null;
+  end_at: string | null;
+  area_id: string | null;
+  attention: Attention | null;
+  base_etag: string | null;
+  /** Quando è stata fatta la modifica: conta come ultima modifica dell'evento (le notifiche in ritardo si scartano). */
+  updated_at?: string | null;
+};
+
+/** Il segno che un evento è stato modificato nell'app: com'era in origine e se la fonte è cambiata dopo. */
+export type AppliedOverride = {
+  changed: OverrideField[];
+  original: Pick<EventRow, "title" | "notes" | "location" | "start_at" | "end_at" | "area_id" | "attention">;
+  /** L'evento originale è cambiato dopo la modifica: l'app chiede cosa tenere (D70). */
+  stale: boolean;
+};
+
 export type EventRow = {
   id: string;
   /** Chi l'ha creato. Manca solo sulle righe create offline e non ancora inviate (che sono mie). */
@@ -159,7 +190,20 @@ export type EventRow = {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Modifiche locali applicate a un evento di Google o iCloud (D81). */
+  override?: AppliedOverride | null;
 } & ShareInfo;
+
+/** Spostamento di una singola occorrenza di una serie di Google o iCloud, fatto nell'app (D81). */
+export type OccurrenceOverride = {
+  id: string;
+  event_id: string;
+  original_start: string;
+  new_start_at: string;
+  new_end_at: string | null;
+  base_etag: string | null;
+  updated_at?: string | null;
+};
 
 export type EventException = {
   id: string;

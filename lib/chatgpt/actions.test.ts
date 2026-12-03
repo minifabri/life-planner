@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EventRow } from "../supabase/types";
+import type { EventOverride, EventRow, OccurrenceOverride } from "../supabase/types";
 import {
   addedMessage,
   buildAgenda,
@@ -230,6 +230,31 @@ describe("buildAgenda", () => {
     ]);
     expect(agenda.days[0].tasks.map((t) => t.title)).toEqual(["Spesa"]);
     expect(agenda.days[1].tasks).toEqual([{ title: "Yoga", time: "09:00", done: false, attention: "low" }]);
+  });
+
+  it("mostra gli eventi di Google con le modifiche locali: titolo, luogo e orario (D81)", () => {
+    const google = event({ id: "g1", title: "Call con cliente", location: "Meet", source: "gcal", gcal_etag: "v1", start_at: "2026-11-19T08:00:00Z", end_at: "2026-11-19T09:00:00Z" });
+    const override: EventOverride = {
+      id: "o1", event_id: "g1", changed: ["title", "location", "time"], title: "Riunione strategica", notes: null, location: "Sala 4",
+      start_at: "2026-11-20T13:30:00Z", end_at: "2026-11-20T14:30:00Z", area_id: null, attention: null, base_etag: "v1",
+    };
+    const agenda = buildAgenda(range, TODAY, TZ, [], [google], [], [override]);
+    expect(agenda.days[0].events).toEqual([]);
+    expect(agenda.days[1].events).toEqual([{ title: "Riunione strategica", all_day: false, start: "14:30", end: "15:30", location: "Sala 4", kind: "event" }]);
+    // Senza modifiche l'evento resta com'era.
+    expect(buildAgenda(range, TODAY, TZ, [], [google], []).days[0].events.map((e) => e.title)).toEqual(["Call con cliente"]);
+  });
+
+  it("mostra l'occorrenza di una serie spostata nell'app al suo nuovo giorno e orario (D81)", () => {
+    // Serie del giovedì alle 10:00 (Roma); quella del 19 novembre passa a venerdì 20 alle 16:00.
+    const series = event({ id: "s1", title: "Corso", source: "gcal", gcal_etag: "v1", rrule: "FREQ=WEEKLY;BYDAY=TH", start_at: "2026-11-12T09:00:00Z", end_at: "2026-11-12T10:00:00Z" });
+    const moved: OccurrenceOverride = {
+      id: "x1", event_id: "s1", original_start: "2026-11-19T09:00:00.000Z", new_start_at: "2026-11-20T15:00:00Z", new_end_at: "2026-11-20T16:00:00Z", base_etag: "v1",
+    };
+    const agenda = buildAgenda(range, TODAY, TZ, [], [series], [], [], [moved]);
+    const byDate = Object.fromEntries(agenda.days.map((d) => [d.date, d.events.map((e) => `${e.start}-${e.end}`)]));
+    expect(byDate["2026-11-19"]).toEqual([]);
+    expect(byDate["2026-11-20"]).toEqual(["16:00-17:00"]);
   });
 
   it("riporta le rimaste indietro e quelle nel periodo solo se il periodo comprende oggi", () => {

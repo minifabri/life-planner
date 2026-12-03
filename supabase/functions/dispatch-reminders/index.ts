@@ -7,7 +7,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { planReminders } from "./plan.gen.js";
+import { overrideIdsMovedInto, planReminders } from "./plan.gen.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -190,6 +190,26 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     .or(`rrule.not.is.null,${near},${allDay}`);
   if (eventsError) throw new Error(eventsError.message);
 
+  // Modifiche locali agli eventi di Google e iCloud (D81): solo le mie. Un evento spostato dentro la finestra si legge anche se
+  // la sua data originale è fuori, altrimenti non avviserebbe.
+  const { data: overrides, error: overridesError } = await db
+    .from("event_overrides")
+    .select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at")
+    .eq("owner_id", owner);
+  if (overridesError) throw new Error(overridesError.message);
+  const moved = overrideIdsMovedInto(
+    overrides ?? [],
+    new Set((ownEvents ?? []).map((e: { id: string }) => e.id)),
+    new Date(from.getTime() - 3 * DAY_MS),
+    new Date(to.getTime() + 3 * DAY_MS),
+  );
+  let movedEvents: Record<string, unknown>[] = [];
+  if (moved.length) {
+    const { data, error } = await db.from("events").select("*").eq("owner_id", owner).in("id", moved).is("deleted_at", null);
+    if (error) throw new Error(error.message);
+    movedEvents = (data ?? []) as Record<string, unknown>[];
+  }
+
   // Condivisioni (D77). Accettate da me: gli eventi degli amici avvisano anche me, con la mia attenzione.
   const { data: received, error: receivedError } = await db
     .from("shares")
@@ -231,7 +251,14 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
     const attention = new Map(active.map((r) => [r.target_id, r.recipient_attention]));
     sharedEvents = ((data ?? []) as Record<string, unknown>[]).map((e) => ({ ...e, attention: attention.get(e.id as string) ?? e.attention }));
   }
-  const events = [...(ownEvents ?? []), ...sharedEvents];
+  const events = [...(ownEvents ?? []), ...movedEvents, ...sharedEvents];
+
+  // Spostamenti delle singole occorrenze delle serie di Google e iCloud (D81): solo i miei.
+  const { data: occurrenceOverrides, error: occurrenceError } = await db
+    .from("event_occurrence_overrides")
+    .select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at")
+    .eq("owner_id", owner);
+  if (occurrenceError) throw new Error(occurrenceError.message);
 
   const series = (events ?? []).filter((e: { rrule: string | null }) => e.rrule).map((e: { id: string }) => e.id);
   let exceptions: unknown[] = [];
@@ -368,7 +395,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
 
   const { display_name, ...settings } = profile as Record<string, unknown>;
   return planReminders(
-    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, medicines: medicines ?? [], doses, friends, shares, movies: movies ?? [] },
+    { settings, name: display_name, tasks: [...(tasks ?? []), ...sharedTasks], events, exceptions, overrides: overrides ?? [], occurrenceOverrides: occurrenceOverrides ?? [], medicines: medicines ?? [], doses, friends, shares, movies: movies ?? [] },
     from,
     to,
   );

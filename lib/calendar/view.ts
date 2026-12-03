@@ -215,7 +215,15 @@ export function moveEventPatch(
 }
 
 export type TimedBlock = { key: string; startMin: number; endMin: number };
-export type PlacedBlock<T extends TimedBlock> = T & { lane: number; lanes: number };
+/**
+ * `cascade`: in un gruppo di blocchi sovrapposti, ognuno è a tutta larghezza (meno un gradino) e copre l'inizio del precedente
+ * in modo che titolo e orario di tutti restino leggibili. Solo se ogni blocco comincia almeno `CASCADE_HEAD_MIN` minuti dopo
+ * quelli che copre e le corsie sono al massimo `CASCADE_MAX_LANES`; altrimenti i blocchi si affiancano.
+ */
+export type PlacedBlock<T extends TimedBlock> = T & { lane: number; lanes: number; cascade: boolean };
+
+export const CASCADE_HEAD_MIN = 30;
+export const CASCADE_MAX_LANES = 4;
 
 function minutes(time: string): number {
   const [h, m] = time.split(":").map(Number);
@@ -239,7 +247,14 @@ export function layoutBlocks<T extends TimedBlock>(blocks: T[], minMinutes: numb
   let groupEnd = -1;
   const close = () => {
     const lanes = group.reduce((max, b) => Math.max(max, b.lane + 1), 0);
-    for (const b of group) b.lanes = lanes;
+    const cascade =
+      lanes > 1 &&
+      lanes <= CASCADE_MAX_LANES &&
+      group.every((b) => group.every((e) => e.lane >= b.lane || e.endMin <= b.startMin || b.startMin - e.startMin >= CASCADE_HEAD_MIN));
+    for (const b of group) {
+      b.lanes = lanes;
+      b.cascade = cascade;
+    }
     out.push(...group);
     group = [];
   };
@@ -248,22 +263,42 @@ export function layoutBlocks<T extends TimedBlock>(blocks: T[], minMinutes: numb
     const taken = new Set(group.filter((b) => b.endMin > block.startMin).map((b) => b.lane));
     let lane = 0;
     while (taken.has(lane)) lane++;
-    group.push({ ...block, lane, lanes: 1 });
+    group.push({ ...block, lane, lanes: 1, cascade: false });
     groupEnd = Math.max(groupEnd, block.endMin);
   }
   if (group.length) close();
   return out;
 }
 
-/** Le ore da mostrare nella griglia: dalle 8 alle 20, allargate a ciò che c'è in settimana. */
-export function hourRange(blocks: TimedBlock[]): { startHour: number; endHour: number } {
-  let startHour = 8;
-  let endHour = 20;
-  for (const b of blocks) {
-    startHour = Math.min(startHour, Math.floor(b.startMin / 60));
-    endHour = Math.max(endHour, Math.min(24, Math.ceil(b.endMin / 60)));
-  }
+export const DEFAULT_WEEK_START_HOUR = 7;
+export const DEFAULT_WEEK_END_HOUR = 22;
+
+/**
+ * Le ore da mostrare nella griglia: la finestra scelta (dalle 7 alle 22 di default).
+ * Non si allarga più a ciò che c'è: gli elementi fuori finestra vanno in una fascia a parte (`outsideHours`).
+ */
+export function hourRange(start?: number | null, end?: number | null): { startHour: number; endHour: number } {
+  const startHour = Math.min(12, Math.max(0, Math.round(start ?? DEFAULT_WEEK_START_HOUR)));
+  const endHour = Math.min(24, Math.max(startHour + 1, Math.round(end ?? DEFAULT_WEEK_END_HOUR)));
   return { startHour, endHour };
+}
+
+/**
+ * Divide i blocchi di un giorno: quelli che finiscono prima della finestra o iniziano dopo restano fuori dalla griglia,
+ * gli altri (anche se sconfinano) ci stanno e vengono ritagliati dal disegno.
+ */
+export function outsideHours<T extends TimedBlock>(blocks: T[], startHour: number, endHour: number): { before: T[]; inside: T[]; after: T[] } {
+  const before: T[] = [];
+  const inside: T[] = [];
+  const after: T[] = [];
+  for (const b of blocks) {
+    // Un blocco senza durata che inizia esattamente alla fine della finestra è fuori; uno che inizia prima dell'inizio e finisce dopo è dentro.
+    if (Math.max(b.endMin, b.startMin + 1) <= startHour * 60) before.push(b);
+    else if (b.startMin >= endHour * 60) after.push(b);
+    else inside.push(b);
+  }
+  const byStart = (a: TimedBlock, b: TimedBlock) => a.startMin - b.startMin;
+  return { before: before.sort(byStart), inside, after: after.sort(byStart) };
 }
 
 /** I blocchi con orario di un giorno: eventi (non di tutto il giorno), attività e allenamenti con orario. */
@@ -286,6 +321,48 @@ export function timedBlocks(view: DayView): (TimedBlock & { occurrence?: Occurre
         return { key: w.id, startMin, endMin: Math.min(24 * 60, startMin + (w.duration_min ?? 0)), workout: w };
       }),
   ];
+}
+
+/** Passo del trascinamento nella griglia oraria, in minuti. */
+export const DRAG_STEP_MIN = 15;
+
+export type Placement = { day: LocalDate; startMin: number; endMin: number };
+
+function snap(min: number, step: number): number {
+  return Math.round(min / step) * step;
+}
+
+/**
+ * Dove finisce un blocco trascinato nella griglia (stile Outlook). `pointer` è il giorno e il minuto sotto il puntatore;
+ * `grabMin` è lo scarto tra l'inizio del blocco (la fine, se si ridimensiona) e il punto in cui lo si è afferrato: un blocco corto
+ * è disegnato più alto della sua durata, e così il bordo non "salta".
+ * Spostare mantiene la durata (anche zero) e resta nel giorno; ridimensionare muove solo la fine, almeno un passo dopo l'inizio.
+ */
+export function dragPlacement(
+  origin: Placement,
+  mode: "move" | "resize",
+  pointer: { day: LocalDate; min: number },
+  grabMin = 0,
+  step: number = DRAG_STEP_MIN,
+): Placement {
+  const duration = origin.endMin - origin.startMin;
+  if (mode === "resize") {
+    const endMin = Math.min(24 * 60, Math.max(origin.startMin + step, snap(pointer.min - grabMin, step)));
+    return { day: origin.day, startMin: origin.startMin, endMin };
+  }
+  const startMin = Math.min(24 * 60 - Math.max(duration, 0), Math.max(0, snap(pointer.min - grabMin, step)));
+  return { day: pointer.day, startMin, endMin: startMin + duration };
+}
+
+/** "HH:mm" di un minuto della giornata (1440 è la mezzanotte di fine giornata). */
+export function minutesToTime(min: number): string {
+  const m = Math.min(24 * 60, Math.max(0, Math.round(min)));
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** L'istante di un giorno e di un minuto della giornata nel fuso dell'evento; 1440 vale la mezzanotte del giorno dopo. */
+export function instantAtMinute(day: LocalDate, min: number, tz: string): Date {
+  return min >= 24 * 60 ? atLocalTime(addDays(day, 1), "00:00", tz) : atLocalTime(day, minutesToTime(min), tz);
 }
 
 /**

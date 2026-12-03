@@ -195,6 +195,9 @@ export function useTaskActions(today: LocalDate, tz: string) {
     reopen,
     toggle: (task: Task) => (task.status === "done" ? reopen(task) : complete(task)),
     moveTo: (task: Task, date: LocalDate) => patch(task, movePatch(task, date)),
+    /** Sposta un'attività con orario nella griglia: giorno, ora e durata (se cambia). */
+    retime: (task: Task, date: LocalDate, time: string, durationMin: number | null) =>
+      patch(task, { ...(task.date !== date ? movePatch(task, date) : {}), time: `${time}:00`, duration_min: durationMin }),
     moveToToday: (task: Task) => patch(task, movePatch(task, today)),
     dismiss: (task: Task) => patch(task, dismissPatch()),
     remove: async (task: Task) => {

@@ -8,14 +8,17 @@ import {
 } from "../dates/local";
 import { localDateString } from "../dates/today";
 import { eventsForDay } from "../events/day";
+import { applyOverrides, mergeOccurrenceOverrides, touchedByOccurrences } from "../events/overrides";
 import type {
   Attention,
   EventException,
+  EventOverride,
   EventRow,
   Medicine,
   MedicineDose,
   Movie,
   NotificationPrefs,
+  OccurrenceOverride,
   Profile,
   Task,
 } from "../supabase/types";
@@ -31,6 +34,8 @@ import { eveningHeading, morningOverview } from "../today/overview";
 import { planFriendReminders, type FriendEvent } from "../sharing/friends";
 import { planCinemaReminders } from "../movies/cinema";
 import { planShareReminders, type ShareEvent } from "../sharing/shares";
+
+export { overrideIdsMovedInto } from "../events/overrides";
 
 /**
  * Calcolo delle notifiche (technical-design.md, 7.2; Product Definition 5.4).
@@ -71,6 +76,10 @@ export type PlanInput = {
   tasks: PlanTask[];
   events: EventRow[];
   exceptions: EventException[];
+  /** Modifiche locali agli eventi di Google e iCloud (D81): le notifiche seguono l'orario e l'attenzione modificati. */
+  overrides?: EventOverride[];
+  /** Spostamenti delle singole occorrenze delle serie esterne (D81): diventano eccezioni della serie. */
+  occurrenceOverrides?: OccurrenceOverride[];
   /** Medicine (D74) e risposte recenti; senza, nessuna notifica delle medicine. */
   medicines?: Medicine[];
   doses?: MedicineDose[];
@@ -139,10 +148,12 @@ export function planReminders(
   from: Date,
   to: Date,
 ): PlannedReminder[] {
-  const { settings: s, exceptions } = input;
+  const { settings: s } = input;
+  const occurrenceOverrides = input.occurrenceOverrides ?? [];
+  const exceptions = mergeOccurrenceOverrides(input.exceptions, occurrenceOverrides);
   // Di un elemento riservato la notifica dice solo che c'è (technical-design.md, 4.3): niente titolo, note o luogo.
   const tasks = input.tasks.map((t) => neutralized(t, PRIVATE_TASK_TITLE));
-  const events = input.events.map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
+  const events = touchedByOccurrences(applyOverrides(input.events, input.overrides ?? []), occurrenceOverrides).map((e) => neutralized(e, PRIVATE_EVENT_TITLE));
   const tz = s.timezone;
   const morning = trimTime(s.morning_overview_time);
   const evening = trimTime(s.evening_review_time);

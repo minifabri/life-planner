@@ -92,6 +92,23 @@ describe("eventsForDay", () => {
     expect(eventsForDay([e], [cancelled, moved], "2026-11-03")[0].startTime).toBe("18:00");
   });
 
+  it("un'occorrenza spostata lontano dal suo giorno si trova nel giorno nuovo, e non in quello originale", () => {
+    const e = event({ start_at: "2026-10-19T17:00:00Z", end_at: "2026-10-19T18:00:00Z", rrule: "FREQ=WEEKLY;BYDAY=MO" });
+    // Il lunedì 2 novembre (18:00 a Roma) è spostato a giovedì 12, dieci giorni dopo.
+    const moved: EventException = {
+      id: "occ:x", event_id: "e", original_start: "2026-11-02T18:00:00+00:00", cancelled: false,
+      new_start_at: "2026-11-12T08:00:00Z", new_end_at: "2026-11-12T09:30:00Z",
+    };
+    const [occ] = eventsForDay([e], [moved], "2026-11-12");
+    expect(occ.startTime).toBe("09:00");
+    expect(occ.endTime).toBe("10:30");
+    expect(occ.originalStart.toISOString()).toBe("2026-11-02T18:00:00.000Z");
+    expect(occ.exceptionId).toBe("occ:x");
+    expect(eventsForDay([e], [moved], "2026-11-02")).toEqual([]);
+    // Le altre occorrenze restano com'erano.
+    expect(eventsForDay([e], [moved], "2026-11-09")[0].exceptionId).toBeNull();
+  });
+
   it("gestisce gli eventi ricorrenti di tutto il giorno e quelli eliminati", () => {
     const e = event({ all_day: true, start_date: "2026-10-01", rrule: "FREQ=MONTHLY" });
     expect(eventsForDay([e], [], "2026-11-01")).toHaveLength(1);
