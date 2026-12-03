@@ -4,16 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Poster } from "@/components/movies/poster";
 import { Button, inputClass } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
-import { useToast } from "@/components/ui/toast";
-import { addMovie, removeMovie } from "@/lib/data/movies";
+import { useAddMovie } from "@/components/movies/use-add-movie";
 import {
   TmdbError,
-  fetchMovieInfo,
   searchMovies,
   suggestMovies,
 } from "@/lib/data/tmdb";
 import {
-  findDuplicate,
   manualDraft,
   titleProblem,
   titleWithYear,
@@ -48,7 +45,8 @@ export function MovieAddSheet({
   movies: Movie[];
   onClose: () => void;
 }) {
-  const toast = useToast();
+  const adder = useAddMovie(listId, movies);
+  const { busy, error, setError } = adder;
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ results: [], note: null });
   const [suggestions, setSuggestions] = useState<{
@@ -56,8 +54,6 @@ export function MovieAddSheet({
     from: "recommendations" | "trending";
   } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
   const query = text.trim();
 
@@ -107,55 +103,7 @@ export function MovieAddSheet({
   }, [listId, movies]);
 
   async function add(draft: MovieDraft) {
-    const dup = findDuplicate(movies, listId, draft);
-    if (dup) {
-      toast({
-        message:
-          dup.status === "watched"
-            ? `«${dup.title}» l’hai già visto.`
-            : `«${dup.title}» è già in lista.`,
-      });
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    let full = draft;
-    if (draft.tmdb_id !== null) {
-      // Durata, generi e trama arrivano dalla scheda; se non si riesce, si aggiunge con ciò che c'è.
-      try {
-        const info = await fetchMovieInfo(draft.tmdb_id);
-        if (info) full = info.draft;
-      } catch {
-        // Si aggiunge comunque.
-      }
-    }
-    try {
-      const id = await addMovie(full, listId);
-      toast({
-        message: `«${full.title}» è in lista`,
-        actionLabel: "Annulla",
-        onAction: () =>
-          void removeMovie({
-            ...full,
-            id,
-            list_id: listId,
-            status: "to_watch",
-            cinema: false,
-            cinema_until: null,
-            cinema_estimate: false,
-            release_date: full.release_date ?? null,
-            watched_at: null,
-            event_id: null,
-            created_at: "",
-            updated_at: "",
-          }).catch(() => {}),
-      });
-      onClose();
-    } catch {
-      setError("Non aggiunto. Riprova.");
-    } finally {
-      setBusy(false);
-    }
+    if (await adder.add(draft)) onClose();
   }
 
   function addByHand() {

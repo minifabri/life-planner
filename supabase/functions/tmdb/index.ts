@@ -7,6 +7,8 @@
 //   { action: "search", query }              → { results: SearchResult[] }
 //   { action: "details", id }                → { movie: Details, providers: Providers, in_theaters: boolean }
 //   { action: "suggest", seeds?, exclude? }  → { results: SearchResult[], from: "recommendations" | "trending" }
+//   { action: "discover", genres?, maxMinutes?, yearFrom?, yearTo?, streaming?, seeds?, exclude?, page? }
+//                                            → { results: (SearchResult & { genre_ids, rating, because })[] }   (D80)
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -79,6 +81,38 @@ Deno.serve(async (req: Request) => {
         const out = found.filter((r) => !exclude.has(r.id as number) && !seen.has(r.id) && seen.add(r.id)).slice(0, MAX_RESULTS);
         return json({ results: out, from });
       }
+      case "discover": {
+        const genres = ints(input.genres, 1, 99_999, 10);
+        const maxMinutes = int(input.maxMinutes, 30, 600);
+        const yearFrom = int(input.yearFrom, 1870, 2200);
+        const yearTo = int(input.yearTo, 1870, 2200);
+        const seeds = ids(input.seeds).slice(0, 3);
+        const exclude = new Set(ids(input.exclude));
+        const page = int(input.page, 1, 5) ?? 1;
+        // Film con un seguito di pubblico e un voto discreto, per non proporre sconosciuti o titoli scadenti.
+        const params: Record<string, string> = { sort_by: "popularity.desc", include_adult: "false", "vote_count.gte": "300", "vote_average.gte": "6.3", page: String(page) };
+        if (genres.length > 0) params.with_genres = genres.join("|");
+        if (maxMinutes !== null) params["with_runtime.lte"] = String(maxMinutes);
+        if (yearFrom !== null) params["primary_release_date.gte"] = `${yearFrom}-01-01`;
+        if (yearTo !== null) params["primary_release_date.lte"] = `${yearTo}-12-31`;
+        if (input.streaming === true) {
+          params.watch_region = REGION;
+          params.with_watch_monetization_types = "flatrate";
+        }
+        const [found, recs] = await Promise.all([
+          tmdb(key, "/discover/movie", params),
+          Promise.all(seeds.map((s) => tmdb(key, `/movie/${s}/recommendations`, { page: String(page) }).catch(() => null))),
+        ]);
+        const fromRecs = recs.flatMap((l, i) => (l ? suggestions(l, seeds[i]) : [])).filter((r) => {
+          // I consigli non dicono durata né piattaforma (per questo il client non li chiede con quei filtri): qui si controllano genere ed epoca.
+          const g = r.genre_ids as number[];
+          const y = r.year as number | null;
+          return (genres.length === 0 || g.some((x) => genres.includes(x))) && (yearFrom === null || (y !== null && y >= yearFrom)) && (yearTo === null || (y !== null && y <= yearTo)) && (r.rating as number | null) !== null && (r.rating as number) >= 6;
+        });
+        const seen = new Set<unknown>();
+        const out = [...fromRecs, ...suggestions(found, null)].filter((r) => !exclude.has(r.id as number) && !seeds.includes(r.id as number) && !seen.has(r.id) && seen.add(r.id)).slice(0, 30);
+        return json({ results: out });
+      }
       default:
         return json({ error: "richiesta non valida" }, 400);
     }
@@ -134,6 +168,24 @@ function results(data: Raw): Raw[] {
       poster_path: poster(r.poster_path),
       overview: text(r.overview, 400),
     }));
+}
+
+function int(value: unknown, min: number, max: number): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : null;
+}
+
+function ints(value: unknown, min: number, max: number, limit: number): number[] {
+  return Array.isArray(value) ? value.map((v) => int(v, min, max)).filter((n): n is number => n !== null).slice(0, limit) : [];
+}
+
+/** Come `results`, con generi e voto per ordinare i suggerimenti; `because` è il film visto da cui viene il consiglio. */
+function suggestions(data: Raw, because: number | null): Raw[] {
+  const rows = Array.isArray(data.results) ? (data.results as Raw[]) : [];
+  return results(data).map((r) => {
+    const raw = rows.find((x) => x.id === r.id) as Raw;
+    const rating = typeof raw.vote_average === "number" && raw.vote_average >= 0 && raw.vote_average <= 10 ? Math.round(raw.vote_average * 10) / 10 : null;
+    return { ...r, genre_ids: ints(raw.genre_ids, 1, 99_999, 10), rating, because };
+  });
 }
 
 /** Un elemento per lista a turno, così i suggerimenti non vengono tutti dallo stesso film. */
