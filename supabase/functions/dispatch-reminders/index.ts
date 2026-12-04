@@ -139,7 +139,9 @@ Deno.serve(async (req: Request) => {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, {
           TTL: 60 * 60,
-          urgency: "normal",
+          // "high": sono avvisi a un orario preciso (medicine, eventi). Con "normal" Apple (priorità APNs 5) può
+          // trattenerli quando l'iPhone risparmia energia, e consegnarli in ritardo o, oltre il TTL, mai.
+          urgency: "high",
         });
         delivered = true;
         await db.from("push_subscriptions").update({ last_success_at: new Date().toISOString() }).eq("id", s.id);
