@@ -502,6 +502,7 @@ export function applyToMovies(movies: Movie[], op: Op, at: string): Movie[] {
     status: "to_watch",
     watched_at: null,
     rating: null,
+    liked: [],
     event_id: null,
     cinema: false,
     cinema_until: null,

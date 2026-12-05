@@ -137,26 +137,102 @@ export function watchedLabel(
   return parts.join(" · ");
 }
 
-/** I voti possibili, da 1 a 10. */
+/** I voti interi tra cui scegliere, da 1 a 10. */
 export const RATINGS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
-/** Un voto valido: intero da 1 a 10. */
+/** Un voto valido: da 1 a 10, a passi di mezzo punto. */
 export function isRating(n: unknown): n is number {
-  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 10;
+  return (
+    typeof n === "number" &&
+    Number.isFinite(n) &&
+    n >= 1 &&
+    n <= 10 &&
+    Number.isInteger(n * 2)
+  );
 }
 
-/** «8/10»; vuoto se non c'è un voto valido. */
+/** «8/10» o «8,5/10»; vuoto se non c'è un voto valido. */
 export function ratingLabel(rating: number | null | undefined): string {
-  return isRating(rating) ? `${rating}/10` : "";
+  return isRating(rating) ? `${String(rating).replace(".", ",")}/10` : "";
 }
 
-/** Il voto dopo un tocco su `tapped`: toccando il voto già dato lo si toglie. */
+/** Il voto ha il mezzo punto (7,5; mai 10,5). */
+export const hasHalf = (rating: number | null | undefined): boolean =>
+  isRating(rating) && rating % 1 !== 0;
+
+/**
+ * Il voto dopo un tocco sul numero intero `tapped`: toccando il numero già dato lo si toglie; toccandone un altro si
+ * passa a quello, tenendo il mezzo punto se c'era.
+ */
 export function nextRating(
   current: number | null | undefined,
   tapped: number,
 ): number | null {
-  if (!isRating(tapped)) return isRating(current) ? current : null;
-  return current === tapped ? null : tapped;
+  const now = isRating(current) ? current : null;
+  if (!isRating(tapped) || tapped % 1 !== 0) return now;
+  if (now !== null && Math.floor(now) === tapped) return null;
+  return hasHalf(now) && tapped < 10 ? tapped + 0.5 : tapped;
+}
+
+/** Aggiunge o toglie il mezzo punto al voto dato; senza voto, o a 10, non cambia niente. */
+export function toggleHalf(current: number | null | undefined): number | null {
+  if (!isRating(current)) return null;
+  if (hasHalf(current)) return Math.floor(current);
+  return current < 10 ? current + 0.5 : current;
+}
+
+// ---------------------------------------------------------------------------
+// Cosa è piaciuto
+// ---------------------------------------------------------------------------
+
+/** Le voci tra cui scegliere (le stesse chiavi del vincolo sul database). */
+export const LIKES = [
+  { key: "regia", label: "Regia" },
+  { key: "recitazione", label: "Recitazione" },
+  { key: "fotografia", label: "Fotografia" },
+  { key: "dialoghi", label: "Dialoghi" },
+  { key: "sceneggiatura", label: "Sceneggiatura" },
+  { key: "colonna_sonora", label: "Colonna sonora" },
+  { key: "montaggio", label: "Montaggio" },
+  { key: "effetti", label: "Effetti" },
+  { key: "ambientazione", label: "Ambientazione" },
+  { key: "costumi", label: "Costumi" },
+  { key: "finale", label: "Finale" },
+  { key: "ritmo", label: "Ritmo" },
+  { key: "emozioni", label: "Emozioni" },
+  { key: "originalita", label: "Originalità" },
+] as const;
+
+const LIKE_KEYS: ReadonlySet<string> = new Set(LIKES.map((l) => l.key));
+
+/** Solo le voci note, senza doppioni, nell'ordine di `LIKES`. */
+export function cleanLikes(liked: readonly string[] | null | undefined): string[] {
+  const set = new Set(liked ?? []);
+  return LIKES.filter((l) => set.has(l.key)).map((l) => l.key);
+}
+
+/** Aggiunge la voce se manca, la toglie se c'è; ignora le voci sconosciute. */
+export function toggleLike(
+  liked: readonly string[] | null | undefined,
+  key: string,
+): string[] {
+  const current = cleanLikes(liked);
+  if (!LIKE_KEYS.has(key)) return current;
+  return cleanLikes(
+    current.includes(key) ? current.filter((k) => k !== key) : [...current, key],
+  );
+}
+
+/** «Regia, fotografia e finale» — le voci scelte, in minuscolo dopo la prima; vuoto se nessuna. */
+export function likesLabel(liked: readonly string[] | null | undefined): string {
+  const labels = cleanLikes(liked).map(
+    (k) => LIKES.find((l) => l.key === k)!.label,
+  );
+  if (labels.length === 0) return "";
+  const lower = labels.map((l, i) => (i === 0 ? l : l.toLowerCase()));
+  return lower.length === 1
+    ? lower[0]
+    : `${lower.slice(0, -1).join(", ")} e ${lower[lower.length - 1]}`;
 }
 
 // ---------------------------------------------------------------------------

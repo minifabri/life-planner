@@ -39,7 +39,7 @@ export function useAddMovie(listId: string, movies: Movie[]) {
       toast({
         message: `«${full.title}» è in lista`,
         actionLabel: "Annulla",
-        onAction: () => void removeMovie({ ...full, id, list_id: listId, status: "to_watch", cinema: false, cinema_until: null, cinema_estimate: false, release_date: full.release_date ?? null, watched_at: null, rating: null, event_id: null, created_at: "", updated_at: "" }).catch(() => {}),
+        onAction: () => void removeMovie({ ...full, id, list_id: listId, status: "to_watch", cinema: false, cinema_until: null, cinema_estimate: false, release_date: full.release_date ?? null, watched_at: null, rating: null, liked: [], event_id: null, created_at: "", updated_at: "" }).catch(() => {}),
       });
       return true;
     } catch {
