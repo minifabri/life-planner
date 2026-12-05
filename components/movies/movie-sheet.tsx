@@ -12,6 +12,7 @@ import {
   removeMovie,
   scheduleEvening,
   setCinema,
+  setRating,
   unlinkEvening,
 } from "@/lib/data/movies";
 import { useEveningEvents } from "@/lib/data/movies-hooks";
@@ -31,7 +32,14 @@ import {
   cinemaOn,
   cinemaUntilPatch,
 } from "@/lib/movies/cinema";
-import { movieDetails, titleWithYear, watchedLabel } from "@/lib/movies/movies";
+import {
+  movieDetails,
+  nextRating,
+  RATINGS,
+  ratingLabel,
+  titleWithYear,
+  watchedLabel,
+} from "@/lib/movies/movies";
 import { providerNames, type MovieInfo } from "@/lib/movies/tmdb";
 import type { Movie } from "@/lib/supabase/types";
 
@@ -146,6 +154,48 @@ export function MovieSheet({
           ) : null}
         </div>
       </div>
+
+      {watched && (canEdit || movie.rating) ? (
+        <section
+          aria-label="Voto"
+          className="flex flex-col gap-2 rounded-[14px] border border-line px-3.5 py-2.5"
+        >
+          <h3 className="label-mono">
+            {movie.rating ? `Voto: ${ratingLabel(movie.rating)}` : "Che voto gli dai?"}
+          </h3>
+          {canEdit ? (
+            <div role="group" aria-label="Voto da 1 a 10" className="grid grid-cols-5 gap-2">
+              {RATINGS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={movie.rating === n}
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const next = nextRating(movie.rating, n);
+                      undoToast(
+                        next ? `Voto: ${ratingLabel(next)}` : "Voto tolto",
+                        await setRating(movie, next),
+                      );
+                    })
+                  }
+                  className={`min-h-[44px] rounded-[12px] border text-[15px] ${
+                    movie.rating === n
+                      ? "border-transparent bg-accent-fill text-on-accent"
+                      : "border-line bg-surface hover:bg-surface-2"
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {canEdit && movie.rating ? (
+            <p className="text-xs text-text-3">Tocca di nuovo il voto per toglierlo.</p>
+          ) : null}
+        </section>
+      ) : null}
 
       {movie.overview ? (
         <p className="text-sm leading-relaxed text-text-2">{movie.overview}</p>

@@ -123,14 +123,40 @@ export function moviesIn(
   );
 }
 
-/** «Visto il 3 dic» e, in una lista condivisa, «da Ada». */
+/** «Visto il 3 dic · da Ada · 8/10»: il «da» solo in una lista condivisa, il voto solo se c'è. */
 export function watchedLabel(
-  m: Pick<Movie, "status" | "watched_at">,
+  m: Pick<Movie, "status" | "watched_at"> & { rating?: number | null },
   by: string | null,
 ): string {
   if (m.status !== "watched") return "";
   const when = m.watched_at ? `Visto il ${shortDate(m.watched_at)}` : "Visto";
-  return by ? `${when} · da ${by}` : when;
+  const parts = [when];
+  if (by) parts.push(`da ${by}`);
+  const rating = ratingLabel(m.rating);
+  if (rating) parts.push(rating);
+  return parts.join(" · ");
+}
+
+/** I voti possibili, da 1 a 10. */
+export const RATINGS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+/** Un voto valido: intero da 1 a 10. */
+export function isRating(n: unknown): n is number {
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 10;
+}
+
+/** «8/10»; vuoto se non c'è un voto valido. */
+export function ratingLabel(rating: number | null | undefined): string {
+  return isRating(rating) ? `${rating}/10` : "";
+}
+
+/** Il voto dopo un tocco su `tapped`: toccando il voto già dato lo si toglie. */
+export function nextRating(
+  current: number | null | undefined,
+  tapped: number,
+): number | null {
+  if (!isRating(tapped)) return isRating(current) ? current : null;
+  return current === tapped ? null : tapped;
 }
 
 // ---------------------------------------------------------------------------
