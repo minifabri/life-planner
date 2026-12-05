@@ -612,8 +612,10 @@ export type Movie = {
   status: MovieStatus;
   /** Giorno in cui è stato visto (YYYY-MM-DD), solo se `status = "watched"`. */
   watched_at: string | null;
-  /** Voto da 1 a 10, solo per un film visto; null = nessun voto. */
+  /** Voto da 1 a 10 a passi di 0,5, solo per un film visto; null = nessun voto. */
   rating: number | null;
+  /** Cosa è piaciuto (chiavi di `LIKES`), solo per un film visto. */
+  liked: string[];
   /** La «Serata film» in calendario. */
   event_id: string | null;
   /** Da vedere al cinema (D79). */

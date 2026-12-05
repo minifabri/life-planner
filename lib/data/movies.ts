@@ -19,7 +19,7 @@ function check<T>(result: {
 }
 
 const COLUMNS =
-  "id, owner_id, created_by, watched_by, list_id, tmdb_id, title, original_title, year, poster_path, overview, runtime_min, genres, status, watched_at, rating, event_id, cinema, cinema_until, cinema_estimate, release_date, created_at, updated_at";
+  "id, owner_id, created_by, watched_by, list_id, tmdb_id, title, original_title, year, poster_path, overview, runtime_min, genres, status, watched_at, rating, liked, event_id, cinema, cinema_until, cinema_estimate, release_date, created_at, updated_at";
 
 export async function fetchMovies(): Promise<Movie[]> {
   return withPendingMovies(
@@ -89,6 +89,16 @@ export async function setRating(
   return () => commit(watchedOps({ ...movie, rating }, { rating: before }));
 }
 
+/** Segna cosa è piaciuto di un film visto (l'elenco intero). Restituisce la funzione che torna a com'era. */
+export async function setLiked(
+  movie: Movie,
+  liked: string[],
+): Promise<() => Promise<void>> {
+  const before = movie.liked ?? [];
+  await commit(watchedOps(movie, { liked }));
+  return () => commit(watchedOps({ ...movie, liked }, { liked: before }));
+}
+
 /** Rimette tra i film da vedere. Restituisce la funzione che torna a «visto». */
 export async function markToWatch(movie: Movie): Promise<() => Promise<void>> {
   await commit(
@@ -97,6 +107,7 @@ export async function markToWatch(movie: Movie): Promise<() => Promise<void>> {
       watched_at: null,
       watched_by: null,
       rating: null,
+      liked: [],
     }),
   );
   return () =>
@@ -106,6 +117,7 @@ export async function markToWatch(movie: Movie): Promise<() => Promise<void>> {
         watched_at: movie.watched_at,
         watched_by: movie.watched_by ?? null,
         rating: movie.rating ?? null,
+        liked: movie.liked ?? [],
       }),
     );
 }
