@@ -2,15 +2,19 @@ import { describe, expect, it } from "vitest";
 import type { EventRow, Movie } from "../supabase/types";
 import {
   NO_FILTER,
+  RATINGS,
   candidates,
   eveningTitle,
   findDuplicate,
+  isRating,
   genresOf,
   manualDraft,
   movieDetails,
   moviesIn,
+  nextRating,
   pickTonight,
   posterUrl,
+  ratingLabel,
   seenQuestionKey,
   seenQuestions,
   titleProblem,
@@ -30,6 +34,7 @@ const movie = (over: Partial<Movie> & { id: string }): Movie => ({
   genres: [],
   status: "to_watch",
   watched_at: null,
+  rating: null,
   event_id: null,
   cinema: false,
   cinema_until: null,
@@ -183,6 +188,38 @@ describe("viste della lista", () => {
     expect(watchedLabel({ status: "to_watch", watched_at: null }, "Ada")).toBe(
       "",
     );
+  });
+});
+
+describe("voto", () => {
+  it("accetta solo interi da 1 a 10", () => {
+    expect(RATINGS).toHaveLength(10);
+    expect(RATINGS.every(isRating)).toBe(true);
+    for (const bad of [0, 11, 7.5, -1, NaN, null, undefined, "8"])
+      expect(isRating(bad)).toBe(false);
+  });
+
+  it("scrive il voto solo se c'è", () => {
+    expect(ratingLabel(8)).toBe("8/10");
+    expect(ratingLabel(null)).toBe("");
+    expect(ratingLabel(undefined)).toBe("");
+    expect(ratingLabel(11)).toBe("");
+  });
+
+  it("un tocco dà il voto, sullo stesso voto lo toglie, su un altro lo cambia", () => {
+    expect(nextRating(null, 7)).toBe(7);
+    expect(nextRating(7, 7)).toBeNull();
+    expect(nextRating(7, 9)).toBe(9);
+    expect(nextRating(7, 0)).toBe(7);
+  });
+
+  it("compare accanto a chi e quando", () => {
+    const base = { status: "watched", watched_at: "2026-12-03" } as const;
+    expect(watchedLabel({ ...base, rating: 8 }, null)).toBe("Visto il 3 dic · 8/10");
+    expect(watchedLabel({ ...base, rating: 8 }, "Ada")).toBe(
+      "Visto il 3 dic · da Ada · 8/10",
+    );
+    expect(watchedLabel({ ...base, rating: null }, null)).toBe("Visto il 3 dic");
   });
 });
 

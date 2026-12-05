@@ -25,6 +25,7 @@ const movie = (over: Partial<Movie> & { id: string }): Movie => ({
   genres: [],
   status: "to_watch",
   watched_at: null,
+  rating: null,
   event_id: null,
   cinema: true,
   cinema_until: null,

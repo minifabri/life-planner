@@ -38,6 +38,7 @@ const movie = (over: Partial<Movie> & { id: string }): Movie => ({
   cinema_estimate: false,
   release_date: null,
   watched_at: null,
+  rating: null,
   event_id: null,
   created_at: "2026-12-01T10:00:00Z",
   updated_at: "2026-12-01T10:00:00Z",
