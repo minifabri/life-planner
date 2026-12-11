@@ -1,6 +1,7 @@
 import { addDays, startOfLocalDay, type LocalDate } from "../dates/local";
 import { localDateString } from "../dates/today";
 import { withoutIcloudDuplicates } from "../events/duplicates";
+import type { EventToTaskPlan } from "../events/to-task";
 import { applyOverrides, mergeOccurrenceOverrides, overrideIdsMovedInto, sourceEtag, touchedByOccurrences, type overrideRow } from "../events/overrides";
 import { deterministicId, uuidv7 } from "../ids";
 import { toEventInput, toExceptionInputs, toTaskInput, type ImportItem } from "../import/ics";
@@ -258,6 +259,35 @@ export async function createTask(input: TaskInput, repeat: RepeatInput, today: L
   }
   await writer(input.is_private)([...ops, insert("tasks", row)]);
   return row.id;
+}
+
+/**
+ * Trasforma un evento dell'app in un'attività, o in un promemoria (D84), in un solo passo.
+ * Una serie diventa un'attività ricorrente da questo giorno in poi e l'evento finisce il giorno prima.
+ * Restituisce l'annullamento: l'evento torna com'era e l'attività (con le sue ripetizioni) si elimina.
+ */
+export async function convertEventToTask(event: EventRow, plan: EventToTaskPlan): Promise<() => Promise<void>> {
+  const row: Partial<Task> & { id: string } = { id: uuidv7(), ...plan.task };
+  const ops: Op[] = [];
+  if (plan.repeat.kind === "fixed") {
+    row.recurrence_id = uuidv7();
+    row.source = "recurrence";
+    ops.push(recurrenceInsert(row.recurrence_id, plan.task, plan.repeat, plan.task.date));
+  }
+  const eventOp = (patch: Partial<EventRow>): Op => ({ kind: "update", table: "events", patch, where: byId(event.id), snapshot: { ...event, ...patch } });
+  await writer(event.is_private)([...ops, insert("tasks", row), eventOp(plan.eventPatch)]);
+
+  return async () => {
+    const removed = new Date().toISOString();
+    const undo: Op[] = [eventOp({ deleted_at: event.deleted_at, rrule: event.rrule })];
+    if (row.recurrence_id) {
+      undo.push({ kind: "update", table: "recurrences", patch: { active: false }, where: byId(row.recurrence_id) });
+      // Anche le attività già create dalla ripetizione, se non sono state spuntate.
+      undo.push({ kind: "update", table: "tasks", patch: { deleted_at: removed }, where: [["recurrence_id", "eq", row.recurrence_id], ["status", "eq", "open"]] });
+    }
+    undo.push({ kind: "update", table: "tasks", patch: { deleted_at: removed }, where: byId(row.id) });
+    await writer(event.is_private)(undo);
+  };
 }
 
 /** Modifica un'attività. Passare l'attività intera permette di mostrarla subito anche nelle viste che non l'avevano. */
