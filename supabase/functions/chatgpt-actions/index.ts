@@ -121,7 +121,7 @@ async function agenda({ db, owner, tz, today }: Ctx, params: URLSearchParams): P
   // Modifiche locali agli eventi di Google e iCloud (D81): solo le mie. Un evento spostato dentro il periodo si legge anche se
   // la sua data originale è fuori.
   const overrides = check(
-    await db.from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at").eq("owner_id", owner),
+    await db.from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at, hidden").eq("owner_id", owner),
   );
   const moved = overrideIdsMovedInto(overrides, new Set(events.map((ev) => ev.id)), s, e);
   if (moved.length) {
@@ -129,7 +129,7 @@ async function agenda({ db, owner, tz, today }: Ctx, params: URLSearchParams): P
   }
   // Spostamenti delle singole occorrenze delle serie esterne (D81).
   const occurrenceOverrides = check(
-    await db.from("event_occurrence_overrides").select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at").eq("owner_id", owner),
+    await db.from("event_occurrence_overrides").select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at, hidden").eq("owner_id", owner),
   );
   const recurring = events.filter((ev) => ev.rrule).map((ev) => ev.id);
   const exceptions = recurring.length

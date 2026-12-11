@@ -45,6 +45,19 @@ export function canConvertEventToTask(event: Pick<EventRow, "source" | "kind" | 
 }
 
 /**
+ * Un evento di Google o dell'iPhone (non condiviso da altri) diventa un'attività e si nasconde nell'app (D84).
+ * Di una serie si trasforma solo l'occorrenza aperta, che quindi serve.
+ */
+export function canConvertExternalToTask(event: Pick<EventRow, "source" | "rrule" | "foreign">, hasOccurrence: boolean): boolean {
+  return (event.source === "gcal" || event.source === "icloud") && !event.foreign && (!event.rrule || hasOccurrence);
+}
+
+/** Il piano per un evento esterno: sempre un'attività singola, nel giorno e all'ora in cui si vede l'occorrenza. */
+export function planExternalToTask(occurrence: ConvertOccurrence, remind: boolean, now: Date): EventToTaskPlan {
+  return planEventToTask({ ...occurrence, event: { ...occurrence.event, rrule: null } }, remind, now);
+}
+
+/**
  * Il piano per trasformare un evento (o una serie, da questa occorrenza in poi) in un'attività.
  * `remind` la segna come promemoria: notifica all'orario, o al mattino se l'evento è di tutto il giorno.
  */

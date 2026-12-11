@@ -149,6 +149,8 @@ export type EventOverride = {
   base_etag: string | null;
   /** Quando è stata fatta la modifica: conta come ultima modifica dell'evento (le notifiche in ritardo si scartano). */
   updated_at?: string | null;
+  /** Nascosto nell'app: è diventato un'attività o un promemoria (D84). Su Google o sull'iPhone resta. */
+  hidden?: boolean;
 };
 
 /** Il segno che un evento è stato modificato nell'app: com'era in origine e se la fonte è cambiata dopo. */
@@ -203,6 +205,8 @@ export type OccurrenceOverride = {
   new_end_at: string | null;
   base_etag: string | null;
   updated_at?: string | null;
+  /** Occorrenza nascosta nell'app: è diventata un'attività o un promemoria (D84). */
+  hidden?: boolean;
 };
 
 export type EventException = {

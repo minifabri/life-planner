@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventRow } from "../supabase/types";
-import { canConvertEventToTask, planEventToTask } from "./to-task";
+import { canConvertEventToTask, canConvertExternalToTask, planEventToTask, planExternalToTask } from "./to-task";
 
 const NOW = new Date("2026-12-11T09:00:00Z");
 
@@ -124,5 +124,24 @@ describe("planEventToTask", () => {
     const plan = planEventToTask(occ, false, NOW);
     expect(plan.task).toMatchObject({ date: "2027-01-01", time: null });
     expect(plan.eventPatch).toEqual({ rrule: "FREQ=MONTHLY;UNTIL=20261231T235959Z" });
+  });
+});
+
+describe("eventi di Google e dell'iPhone", () => {
+  it("si trasformano se non sono condivisi; una serie solo dalla sua occorrenza", () => {
+    expect(canConvertExternalToTask(event({ source: "gcal" }), false)).toBe(true);
+    expect(canConvertExternalToTask(event({ source: "icloud", rrule: "FREQ=WEEKLY" }), true)).toBe(true);
+    expect(canConvertExternalToTask(event({ source: "icloud", rrule: "FREQ=WEEKLY" }), false)).toBe(false);
+    expect(canConvertExternalToTask(event({ source: "gcal", foreign: true }), false)).toBe(false);
+    expect(canConvertExternalToTask(event({ source: "app" }), false)).toBe(false);
+    expect(canConvertExternalToTask(event({ source: "imayoga" }), false)).toBe(false);
+  });
+
+  it("di una serie diventa un'attività singola, dove si vede l'occorrenza", () => {
+    const e = event({ source: "gcal", start_at: "2026-12-07T17:00:00Z", end_at: "2026-12-07T18:00:00Z", rrule: "FREQ=WEEKLY;BYDAY=MO" });
+    const occ = { event: e, start: new Date("2026-12-15T17:00:00Z"), end: new Date("2026-12-15T17:30:00Z"), originalStart: new Date("2026-12-14T17:00:00Z") };
+    const plan = planExternalToTask(occ, true, NOW);
+    expect(plan.task).toMatchObject({ date: "2026-12-15", time: "18:00", duration_min: 30, remind: true });
+    expect(plan.repeat).toEqual({ kind: "none" });
   });
 });

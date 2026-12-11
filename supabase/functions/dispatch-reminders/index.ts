@@ -196,7 +196,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   // la sua data originale è fuori, altrimenti non avviserebbe.
   const { data: overrides, error: overridesError } = await db
     .from("event_overrides")
-    .select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at")
+    .select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at, hidden")
     .eq("owner_id", owner);
   if (overridesError) throw new Error(overridesError.message);
   const moved = overrideIdsMovedInto(
@@ -258,7 +258,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   // Spostamenti delle singole occorrenze delle serie di Google e iCloud (D81): solo i miei.
   const { data: occurrenceOverrides, error: occurrenceError } = await db
     .from("event_occurrence_overrides")
-    .select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at")
+    .select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at, hidden")
     .eq("owner_id", owner);
   if (occurrenceError) throw new Error(occurrenceError.message);
 
