@@ -97,7 +97,7 @@ export async function fetchEvents(day: LocalDate, tz: string, to: LocalDate = da
 /** Gli spostamenti delle singole occorrenze delle serie di Google e iCloud (D81): pochi, quindi tutti insieme. */
 export async function fetchOccurrenceOverrides(): Promise<OccurrenceOverride[]> {
   return check(
-    await getSupabase().from("event_occurrence_overrides").select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at"),
+    await getSupabase().from("event_occurrence_overrides").select("id, event_id, original_start, new_start_at, new_end_at, base_etag, updated_at, hidden"),
   ) as OccurrenceOverride[];
 }
 
@@ -133,7 +133,7 @@ export async function clearOccurrenceOverride(eventId: string, originalStart: Da
 /** Le modifiche locali agli eventi di altri calendari (D81): poche, quindi tutte insieme. */
 export async function fetchOverrides(): Promise<EventOverride[]> {
   return check(
-    await getSupabase().from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at"),
+    await getSupabase().from("event_overrides").select("id, event_id, changed, title, notes, location, start_at, end_at, area_id, attention, base_etag, updated_at, hidden"),
   ) as EventOverride[];
 }
 
@@ -287,6 +287,49 @@ export async function convertEventToTask(event: EventRow, plan: EventToTaskPlan)
     }
     undo.push({ kind: "update", table: "tasks", patch: { deleted_at: removed }, where: byId(row.id) });
     await writer(event.is_private)(undo);
+  };
+}
+
+/**
+ * Trasforma un evento di Google o iCloud in un'attività o in un promemoria (D84): l'evento resta sul suo calendario
+ * ma si nasconde nell'app (di una serie, solo questa occorrenza). Serve la connessione. Restituisce l'annullamento.
+ */
+export async function convertExternalEventToTask(
+  event: EventRow,
+  occurrence: { originalStart: Date; end: Date | null; exceptionId?: string | null },
+  plan: EventToTaskPlan,
+): Promise<() => Promise<void>> {
+  const db = getSupabase();
+  const original = occurrence.originalStart.toISOString();
+  let unhide: () => Promise<void>;
+  if (event.rrule) {
+    // Un'occorrenza già spostata nell'app ha la sua riga: si segna quella, altrimenti se ne crea una al suo posto.
+    const moved = !!occurrence.exceptionId?.startsWith("occ:");
+    const rows = db.from("event_occurrence_overrides");
+    if (moved) check(await rows.update({ hidden: true }).eq("event_id", event.id).eq("original_start", original).select("id"));
+    else {
+      const durationMs = event.start_at && event.end_at ? Date.parse(event.end_at) - Date.parse(event.start_at) : 0;
+      const end = durationMs > 0 ? new Date(occurrence.originalStart.getTime() + durationMs).toISOString() : null;
+      check(await rows.insert({ event_id: event.id, original_start: original, new_start_at: original, new_end_at: end, hidden: true, base_etag: sourceEtag(event) }).select("id"));
+    }
+    unhide = async () => {
+      const again = db.from("event_occurrence_overrides");
+      check(await (moved ? again.update({ hidden: false }) : again.delete()).eq("event_id", event.id).eq("original_start", original).select("id"));
+    };
+  } else {
+    const edited = !!event.override;
+    const rows = db.from("event_overrides");
+    if (edited) check(await rows.update({ hidden: true }).eq("event_id", event.id).select("id"));
+    else check(await rows.insert({ event_id: event.id, changed: [], hidden: true, base_etag: sourceEtag(event) }).select("id"));
+    unhide = async () => {
+      const again = db.from("event_overrides");
+      check(await (edited ? again.update({ hidden: false }) : again.delete()).eq("event_id", event.id).select("id"));
+    };
+  }
+  const taskId = await createTask(plan.task, { kind: "none" }, plan.task.date);
+  return async () => {
+    await updateTask({ id: taskId }, { deleted_at: new Date().toISOString() });
+    await unhide();
   };
 }
 

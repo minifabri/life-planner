@@ -206,3 +206,25 @@ describe("spostamento di una singola occorrenza (D81)", () => {
     expect(canOverrideOccurrences({ ...base, all_day: true })).toBe(false);
   });
 });
+
+describe("eventi trasformati in attività o promemoria (D84)", () => {
+  it("un evento esterno nascosto non si vede, anche senza altre modifiche", () => {
+    expect(applyOverrides([event(), event({ id: "e2" })], [override({ hidden: true })]).map((e) => e.id)).toEqual(["e2"]);
+  });
+
+  it("un evento dell'app non si nasconde da qui", () => {
+    expect(applyOverrides([event({ source: "app" })], [override({ hidden: true })])).toHaveLength(1);
+  });
+
+  it("un'occorrenza nascosta diventa un'eccezione cancellata", () => {
+    const hidden: OccurrenceOverride = { id: "x2", event_id: "e1", original_start: "2026-12-07T09:00:00.000Z", new_start_at: "2026-12-07T09:00:00.000Z", new_end_at: null, base_etag: "v1", hidden: true };
+    expect(mergeOccurrenceOverrides([], [hidden])).toEqual([
+      { id: "occ:x2", event_id: "e1", original_start: "2026-12-07T09:00:00.000Z", cancelled: true, new_start_at: null, new_end_at: null },
+    ]);
+  });
+
+  it("un evento nascosto e spostato non si legge in un'altra finestra", () => {
+    const o = override({ hidden: true, changed: ["time"], start_at: "2026-12-20T09:00:00.000Z" });
+    expect(overrideIdsMovedInto([o], new Set(), "2026-12-19T00:00:00Z", "2026-12-21T00:00:00Z")).toEqual([]);
+  });
+});

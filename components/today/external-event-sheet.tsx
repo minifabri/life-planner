@@ -9,11 +9,12 @@ import { OccurrenceMoveSheet, OccurrencePanel, seriesDurationMs } from "@/compon
 import { KindIcon } from "@/components/today/quiet-events";
 import { addDays, atLocalTime, localTimeString } from "@/lib/dates/local";
 import { localDateString } from "@/lib/dates/today";
-import { clearOccurrenceOverride, clearOverride, keepOverride, saveOccurrenceOverride, saveOverride } from "@/lib/data/api";
+import { clearOccurrenceOverride, clearOverride, convertExternalEventToTask, keepOverride, saveOccurrenceOverride, saveOverride } from "@/lib/data/api";
 import { useAreas, useInvalidateDay, useOffline } from "@/lib/data/hooks";
 import { displayTitle, KIND_LABEL } from "@/lib/events/kind";
 import type { Occurrence } from "@/lib/events/day";
 import { canOverride, canOverrideOccurrences, canOverrideTime, FIELD_LABEL, overrideRow, type OverridableFields } from "@/lib/events/overrides";
+import { canConvertExternalToTask, planExternalToTask } from "@/lib/events/to-task";
 import type { Attention, EventRow } from "@/lib/supabase/types";
 
 /** Come si vede un orario nel foglio: "15:00–16:00". */
@@ -35,6 +36,7 @@ function fieldsOf(e: EventRow): OverridableFields {
 export function ExternalEventSheet({ event, occurrence, onClose }: { event: EventRow; occurrence?: Occurrence; onClose: () => void }) {
   const [editing, setEditing] = useState(false);
   const [movingOccurrence, setMovingOccurrence] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const areas = useAreas().data ?? [];
@@ -78,6 +80,35 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
     } finally {
       setBusy(false);
     }
+  }
+
+  // Diventa un'attività o un promemoria e si nasconde nell'app; sul suo calendario resta (D84).
+  const convertible = canConvertExternalToTask(event, !!occurrence);
+  function convertToTask(remind: boolean) {
+    if (offline) return setError("Per trasformare un evento serve la connessione.");
+    const first = event.start_at ? new Date(event.start_at) : null;
+    const target = occurrence ?? {
+      event,
+      start: first,
+      end: event.end_at ? new Date(event.end_at) : null,
+      originalStart: first ?? new Date(`${event.start_date}T12:00:00Z`),
+      exceptionId: null,
+    };
+    const plan = planExternalToTask({ ...target, event }, remind, new Date());
+    let undo: (() => Promise<void>) | null = null;
+    void run(
+      async () => {
+        undo = await convertExternalEventToTask(event, target, plan);
+      },
+      () => {
+        onClose();
+        toast({
+          message: remind ? "Ora è un promemoria" : "Ora è un’attività",
+          actionLabel: "Annulla",
+          onAction: () => void undo?.().then(invalidate),
+        });
+      },
+    );
   }
 
   /** Le modifiche attuali come riga da salvare (per salvare, e per annullare un ripristino). */
@@ -231,7 +262,28 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
             {error}
           </p>
         ) : null}
-        {editable ? (
+        {editable && converting ? (
+          <div className="flex flex-col gap-2 border-t border-line pt-3">
+            <p className="text-sm text-text-2">Trasforma in</p>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={busy} onClick={() => convertToTask(false)}>
+                Attività
+              </Button>
+              <Button disabled={busy} onClick={() => convertToTask(true)}>
+                Promemoria
+              </Button>
+              <Button variant="quiet" disabled={busy} onClick={() => setConverting(false)}>
+                Annulla
+              </Button>
+            </div>
+            <p className="text-xs text-text-3">
+              {event.rrule
+                ? "Diventa un’attività solo questa occorrenza, che si nasconde nell’app; le altre e la serie restano."
+                : "Diventa un’attività da spuntare, nello stesso giorno e alla stessa ora. L’evento si nasconde nell’app"}
+              {event.rrule ? "" : event.source === "icloud" ? " ma resta nel Calendario dell’iPhone." : " ma resta su Google."} Il promemoria manda anche una notifica.
+            </p>
+          </div>
+        ) : editable ? (
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={busy} onClick={() => setEditing(true)}>
               Modifica
@@ -241,9 +293,14 @@ export function ExternalEventSheet({ event, occurrence, onClose }: { event: Even
                 Ripristina originale
               </Button>
             ) : null}
+            {convertible ? (
+              <Button variant="quiet" disabled={busy} onClick={() => setConverting(true)}>
+                Trasforma in…
+              </Button>
+            ) : null}
           </div>
         ) : null}
-        <SharePanel type="event" id={event.id} />
+        {!converting ? <SharePanel type="event" id={event.id} /> : null}
       </Sheet>
     );
   }

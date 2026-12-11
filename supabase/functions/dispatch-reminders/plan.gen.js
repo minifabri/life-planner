@@ -195,7 +195,8 @@ function fieldsOf(event) {
 function applyOverrides(events, overrides) {
   if (overrides.length === 0) return events;
   const byEvent = new Map(overrides.map((o) => [o.event_id, o]));
-  return events.map((event) => {
+  const visible = events.filter((event) => !(byEvent.get(event.id)?.hidden && canOverride(event)));
+  return visible.map((event) => {
     const o = byEvent.get(event.id);
     if (!o || !canOverride(event) || o.changed.length === 0) return event;
     const has = (f) => o.changed.includes(f);
@@ -224,7 +225,7 @@ function applyOverrides(events, overrides) {
 function overrideIdsMovedInto(overrides, have, from, until) {
   const [start, end] = [new Date(from).getTime(), new Date(until).getTime()];
   return overrides.filter((o) => {
-    if (have.has(o.event_id) || !o.changed.includes("time") || !o.start_at) return false;
+    if (o.hidden || have.has(o.event_id) || !o.changed.includes("time") || !o.start_at) return false;
     const at = new Date(o.start_at).getTime();
     return at >= start && at < end;
   }).map((o) => o.event_id);
@@ -239,8 +240,9 @@ function mergeOccurrenceOverrides(exceptions, overrides) {
       id: `occ:${o.id}`,
       event_id: o.event_id,
       original_start: o.original_start,
-      cancelled: false,
-      new_start_at: o.new_start_at,
+      // Un'occorrenza trasformata in attività o promemoria non si vede più (D84).
+      cancelled: !!o.hidden,
+      new_start_at: o.hidden ? null : o.new_start_at,
       new_end_at: o.new_end_at
     }))
   ];
