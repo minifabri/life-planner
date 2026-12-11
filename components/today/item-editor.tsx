@@ -19,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { WorkoutSheet } from "@/components/workouts/workout-sheet";
 import {
   cancelOccurrence,
+  convertEventToTask,
   createEvent,
   createTask,
   moveOccurrence,
@@ -48,6 +49,7 @@ import { localDateString } from "@/lib/dates/today";
 import type { Occurrence } from "@/lib/events/day";
 import { canOverride } from "@/lib/events/overrides";
 import { birthdayRule, displayTitle, kindFromTitle, KIND_LABEL } from "@/lib/events/kind";
+import { canConvertEventToTask, planEventToTask } from "@/lib/events/to-task";
 import {
   DAY_FULL,
   DAY_SHORT,
@@ -237,6 +239,7 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [movingOccurrence, setMovingOccurrence] = useState(false);
+  const [converting, setConverting] = useState(false);
   const areas = useAreas().data ?? [];
   const invalidate = useInvalidateDay();
   const toast = useToast();
@@ -425,6 +428,33 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
       if (task) await convertTaskToWorkout(task, today);
       else if (event) await convertEventToWorkout(event, today);
       toast({ message: "Ora è un allenamento" });
+    });
+  }
+
+  // Un evento dell'app diventa un'attività o un promemoria (D84); di una serie, da questo giorno in poi.
+  const canMakeTask = !!event && !!occurrence && canConvertEventToTask(event) && !lockedRule;
+  function convertToTask(remind: boolean) {
+    if (!event || !occurrence) return;
+    if (event.is_private && offline) {
+      setError("Per trasformare un elemento riservato serve la connessione.");
+      return;
+    }
+    const plan = planEventToTask(occurrence, remind, new Date());
+    // Titolo, area, attenzione e note scritti nel modulo valgono anche per l'attività.
+    plan.task = {
+      ...plan.task,
+      title: f.title.trim() || plan.task.title,
+      notes: [f.notes.trim(), f.location.trim()].filter(Boolean).join("\n") || null,
+      area_id: f.areaId || null,
+      attention: f.attention,
+    };
+    void run(async () => {
+      const undo = await convertEventToTask(event, plan);
+      toast({
+        message: remind ? "Ora è un promemoria" : "Ora è un’attività",
+        actionLabel: "Annulla",
+        onAction: () => void undo().then(invalidate),
+      });
     });
   }
 
@@ -766,12 +796,41 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
 
       {target.kind !== "new" ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          {!confirmDelete ? (
+          {converting && event ? (
+            <div className="flex w-full flex-col gap-2">
+              <p className="text-sm text-text-2">Trasforma in</p>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={busy} onClick={() => convertToTask(false)}>
+                  Attività
+                </Button>
+                <Button disabled={busy} onClick={() => convertToTask(true)}>
+                  Promemoria
+                </Button>
+                {canConvert ? (
+                  <Button disabled={busy} onClick={convert}>
+                    Allenamento
+                  </Button>
+                ) : null}
+                <Button variant="quiet" disabled={busy} onClick={() => setConverting(false)}>
+                  Annulla
+                </Button>
+              </div>
+              <p className="text-xs text-text-3">
+                {event.rrule
+                  ? "La serie diventa un’attività che si ripete allo stesso modo da questo giorno; i giorni prima restano nel calendario."
+                  : "L’evento lascia il posto a un’attività da spuntare, nello stesso giorno e alla stessa ora. Il promemoria manda anche una notifica."}
+              </p>
+            </div>
+          ) : !confirmDelete ? (
             <>
               <Button variant="quiet" disabled={busy} onClick={() => setConfirmDelete(true)}>
                 Elimina
               </Button>
-              {canConvert ? (
+              {canMakeTask ? (
+                <Button variant="quiet" disabled={busy} onClick={() => setConverting(true)}>
+                  Trasforma in…
+                </Button>
+              ) : canConvert ? (
                 <Button variant="quiet" disabled={busy} onClick={convert}>
                   Trasforma in allenamento
                 </Button>
@@ -810,7 +869,7 @@ function ItemForm({ target, today, tz, onClose, onDeleteTask }: EditorProps) {
         </div>
       ) : null}
 
-      {event && !event.is_private && !confirmDelete ? <SharePanel type="event" id={event.id} /> : null}
+      {event && !event.is_private && !confirmDelete && !converting ? <SharePanel type="event" id={event.id} /> : null}
       {task && canShareTask(task) && !confirmDelete ? <SharePanel type="task" id={task.id} /> : null}
     </Sheet>
   );
