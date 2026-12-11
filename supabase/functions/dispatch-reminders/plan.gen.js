@@ -326,8 +326,8 @@ function isDueOn(m, day) {
   if (m.schedule === "cycle") {
     const on = m.cycle_on ?? 1;
     const off = m.cycle_off ?? 0;
-    const week = Math.floor(diffDays(day, m.start_date) / 7);
-    return week % (on + off) < on;
+    const period = Math.floor(diffDays(day, m.start_date) / (m.cycle_unit === "day" ? 1 : 7));
+    return period % (on + off) < on;
   }
   return true;
 }

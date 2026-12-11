@@ -18,7 +18,7 @@ function check<T>(result: { data: T | null; error: { message: string } | null })
   return result.data as T;
 }
 
-const MEDICINE_COLUMNS = "id, name, kind, morning, evening, schedule, weekdays, cycle_on, cycle_off, start_date, end_date, created_at, updated_at";
+const MEDICINE_COLUMNS = "id, name, kind, morning, evening, schedule, weekdays, cycle_on, cycle_off, cycle_unit, start_date, end_date, created_at, updated_at";
 const DOSE_COLUMNS = "id, medicine_id, day, slot, status, remind_at, created_at, updated_at";
 
 export async function fetchMedicines(): Promise<Medicine[]> {

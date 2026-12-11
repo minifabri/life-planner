@@ -8,6 +8,7 @@ import { deleteMedicine, saveMedicine } from "@/lib/data/medicines";
 import { useShoppingActions } from "@/lib/data/shopping-hooks";
 import { relativeDay, weekdayName, type LocalDate } from "@/lib/dates/local";
 import {
+  CYCLE_MAX,
   KIND_LABEL,
   SLOT_LABEL,
   WEEKDAY_SHORT,
@@ -17,17 +18,17 @@ import {
   type HistoryState,
   type MedicineDraft,
 } from "@/lib/medicines/schedule";
-import type { Medicine, MedicineDose, MedicineKind, MedicineSchedule } from "@/lib/supabase/types";
+import type { Medicine, MedicineCycleUnit, MedicineDose, MedicineKind, MedicineSchedule } from "@/lib/supabase/types";
 
 const STATE_LABEL: Record<HistoryState, string> = { taken: "presa", skipped: "saltata", none: "senza risposta" };
 
 function emptyDraft(today: LocalDate): MedicineDraft {
-  return { name: "", kind: "medicine", morning: true, evening: false, schedule: "daily", weekdays: [], cycle_on: 1, cycle_off: 1, start_date: today, end_date: null };
+  return { name: "", kind: "medicine", morning: true, evening: false, schedule: "daily", weekdays: [], cycle_on: 1, cycle_off: 1, cycle_unit: "week", start_date: today, end_date: null };
 }
 
 /**
  * Scheda di una medicina o di un integratore (D74): nome, tipo, mattina e/o sera, ritmo
- * (tutti i giorni, certi giorni, a cicli di settimane), inizio e fine. Per una esistente anche
+ * (tutti i giorni, certi giorni, a cicli di giorni o di settimane), inizio e fine. Per una esistente anche
  * "Sta finendo" (la mette nella Spesa), lo storico giorno per giorno ed Elimina.
  */
 export function MedicineSheet({
@@ -45,7 +46,7 @@ export function MedicineSheet({
   const shopping = useShoppingActions();
   const [draft, setDraft] = useState<MedicineDraft>(() =>
     medicine
-      ? { name: medicine.name, kind: medicine.kind, morning: medicine.morning, evening: medicine.evening, schedule: medicine.schedule, weekdays: medicine.weekdays, cycle_on: medicine.cycle_on ?? 1, cycle_off: medicine.cycle_off ?? 1, start_date: medicine.start_date, end_date: medicine.end_date }
+      ? { name: medicine.name, kind: medicine.kind, morning: medicine.morning, evening: medicine.evening, schedule: medicine.schedule, weekdays: medicine.weekdays, cycle_on: medicine.cycle_on ?? 1, cycle_off: medicine.cycle_off ?? 1, cycle_unit: medicine.cycle_unit ?? "week", start_date: medicine.start_date, end_date: medicine.end_date }
       : emptyDraft(today),
   );
   const [tried, setTried] = useState(false);
@@ -53,6 +54,8 @@ export function MedicineSheet({
   const [showAll, setShowAll] = useState(false);
   const set = (patch: Partial<MedicineDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const problem = draftProblem(draft);
+  const max = CYCLE_MAX[draft.cycle_unit];
+  const unitWord = draft.cycle_unit === "day" ? "Giorni" : "Settimane";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -161,16 +164,35 @@ export function MedicineSheet({
             </div>
           ) : null}
           {draft.schedule === "cycle" ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
+              <Segmented<MedicineCycleUnit>
+                label="Unità del ciclo"
+                value={draft.cycle_unit}
+                onChange={(cycle_unit) =>
+                  set({
+                    cycle_unit,
+                    cycle_on: draft.cycle_on ? Math.min(CYCLE_MAX[cycle_unit], draft.cycle_on) : draft.cycle_on,
+                    cycle_off: draft.cycle_off ? Math.min(CYCLE_MAX[cycle_unit], draft.cycle_off) : draft.cycle_off,
+                  })
+                }
+                options={[
+                  { value: "day", label: "Giorni" },
+                  { value: "week", label: "Settimane" },
+                ]}
+              />
               <div className="flex gap-3">
-                <Field label="Settimane sì" htmlFor="med-on">
-                  <input id="med-on" type="number" inputMode="numeric" min={1} max={52} className={inputClass} value={draft.cycle_on ?? ""} onChange={(e) => set({ cycle_on: e.target.value ? Math.min(52, Math.max(1, Number(e.target.value))) : null })} />
+                <Field label={`${unitWord} sì`} htmlFor="med-on">
+                  <input id="med-on" type="number" inputMode="numeric" min={1} max={max} className={inputClass} value={draft.cycle_on ?? ""} onChange={(e) => set({ cycle_on: e.target.value ? Math.min(max, Math.max(1, Number(e.target.value))) : null })} />
                 </Field>
-                <Field label="Settimane no" htmlFor="med-off">
-                  <input id="med-off" type="number" inputMode="numeric" min={1} max={52} className={inputClass} value={draft.cycle_off ?? ""} onChange={(e) => set({ cycle_off: e.target.value ? Math.min(52, Math.max(1, Number(e.target.value))) : null })} />
+                <Field label={`${unitWord} no`} htmlFor="med-off">
+                  <input id="med-off" type="number" inputMode="numeric" min={1} max={max} className={inputClass} value={draft.cycle_off ?? ""} onChange={(e) => set({ cycle_off: e.target.value ? Math.min(max, Math.max(1, Number(e.target.value))) : null })} />
                 </Field>
               </div>
-              <p className="text-xs text-text-3">Le settimane si contano dalla data di inizio, che apre una settimana «sì».</p>
+              <p className="text-xs text-text-3">
+                {draft.cycle_unit === "day"
+                  ? "I giorni si contano dalla data di inizio, che è il primo giorno «sì»."
+                  : "Le settimane si contano dalla data di inizio, che apre una settimana «sì»."}
+              </p>
             </div>
           ) : null}
         </fieldset>

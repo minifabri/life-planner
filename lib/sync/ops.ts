@@ -381,6 +381,7 @@ export function applyToMedicines(medicines: Medicine[], op: Op, at: string): Med
         weekdays: [],
         cycle_on: null,
         cycle_off: null,
+        cycle_unit: "week",
         end_date: null,
         created_at: at,
         updated_at: at,
