@@ -2,19 +2,29 @@ import { describe, expect, it } from "vitest";
 import type { EventRow, Movie } from "../supabase/types";
 import {
   NO_FILTER,
+  LIKES,
+  RATINGS,
   candidates,
+  cleanLikes,
   eveningTitle,
   findDuplicate,
+  isRating,
   genresOf,
+  hasHalf,
   manualDraft,
   movieDetails,
   moviesIn,
+  nextRating,
   pickTonight,
   posterUrl,
+  likesLabel,
+  ratingLabel,
   seenQuestionKey,
   seenQuestions,
   titleProblem,
   titleWithYear,
+  toggleHalf,
+  toggleLike,
   watchedLabel,
 } from "./movies";
 
@@ -30,6 +40,8 @@ const movie = (over: Partial<Movie> & { id: string }): Movie => ({
   genres: [],
   status: "to_watch",
   watched_at: null,
+  rating: null,
+  liked: [],
   event_id: null,
   cinema: false,
   cinema_until: null,
@@ -182,6 +194,77 @@ describe("viste della lista", () => {
     ).toBe("Visto il 3 dic · da Ada");
     expect(watchedLabel({ status: "to_watch", watched_at: null }, "Ada")).toBe(
       "",
+    );
+  });
+});
+
+describe("voto", () => {
+  it("accetta solo voti da 1 a 10 a passi di mezzo punto", () => {
+    expect(RATINGS).toHaveLength(10);
+    for (const ok of [1, 1.5, 8, 8.5, 9.5, 10]) expect(isRating(ok)).toBe(true);
+    for (const bad of [0, 0.5, 10.5, 11, 7.3, 7.25, -1, NaN, Infinity, null, undefined, "8"])
+      expect(isRating(bad)).toBe(false);
+  });
+
+  it("scrive il voto con la virgola, solo se c'è", () => {
+    expect(ratingLabel(8)).toBe("8/10");
+    expect(ratingLabel(8.5)).toBe("8,5/10");
+    expect(ratingLabel(null)).toBe("");
+    expect(ratingLabel(undefined)).toBe("");
+    expect(ratingLabel(10.5)).toBe("");
+  });
+
+  it("un tocco dà il voto, sullo stesso numero lo toglie, su un altro lo cambia tenendo il mezzo punto", () => {
+    expect(nextRating(null, 7)).toBe(7);
+    expect(nextRating(7, 7)).toBeNull();
+    expect(nextRating(7.5, 7)).toBeNull();
+    expect(nextRating(7, 9)).toBe(9);
+    expect(nextRating(7.5, 9)).toBe(9.5);
+    expect(nextRating(7.5, 10)).toBe(10);
+    expect(nextRating(7, 0)).toBe(7);
+    expect(nextRating(7, 7.5)).toBe(7);
+  });
+
+  it("il mezzo punto si aggiunge e si toglie, ma non oltre 10 e non senza voto", () => {
+    expect(toggleHalf(8)).toBe(8.5);
+    expect(toggleHalf(8.5)).toBe(8);
+    expect(toggleHalf(10)).toBe(10);
+    expect(toggleHalf(null)).toBeNull();
+    expect(hasHalf(8.5)).toBe(true);
+    expect(hasHalf(8)).toBe(false);
+    expect(hasHalf(null)).toBe(false);
+  });
+
+  it("compare accanto a chi e quando", () => {
+    const base = { status: "watched", watched_at: "2026-12-03" } as const;
+    expect(watchedLabel({ ...base, rating: 8 }, null)).toBe("Visto il 3 dic · 8/10");
+    expect(watchedLabel({ ...base, rating: 8.5 }, "Ada")).toBe(
+      "Visto il 3 dic · da Ada · 8,5/10",
+    );
+    expect(watchedLabel({ ...base, rating: null }, null)).toBe("Visto il 3 dic");
+  });
+});
+
+describe("cosa è piaciuto", () => {
+  it("tiene solo le voci note, senza doppioni, nell'ordine dell'elenco", () => {
+    expect(cleanLikes(["finale", "regia", "regia", "boh"])).toEqual(["regia", "finale"]);
+    expect(cleanLikes(null)).toEqual([]);
+    expect(LIKES.length).toBeLessThanOrEqual(14);
+  });
+
+  it("accende e spegne una voce", () => {
+    expect(toggleLike([], "regia")).toEqual(["regia"]);
+    expect(toggleLike(["regia"], "fotografia")).toEqual(["regia", "fotografia"]);
+    expect(toggleLike(["regia", "fotografia"], "regia")).toEqual(["fotografia"]);
+    expect(toggleLike(["regia"], "boh")).toEqual(["regia"]);
+  });
+
+  it("le descrive in una frase", () => {
+    expect(likesLabel([])).toBe("");
+    expect(likesLabel(["regia"])).toBe("Regia");
+    expect(likesLabel(["finale", "regia"])).toBe("Regia e finale");
+    expect(likesLabel(["colonna_sonora", "regia", "fotografia"])).toBe(
+      "Regia, fotografia e colonna sonora",
     );
   });
 });

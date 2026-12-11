@@ -12,6 +12,8 @@ import {
   removeMovie,
   scheduleEvening,
   setCinema,
+  setLiked,
+  setRating,
   unlinkEvening,
 } from "@/lib/data/movies";
 import { useEveningEvents } from "@/lib/data/movies-hooks";
@@ -31,7 +33,19 @@ import {
   cinemaOn,
   cinemaUntilPatch,
 } from "@/lib/movies/cinema";
-import { movieDetails, titleWithYear, watchedLabel } from "@/lib/movies/movies";
+import {
+  movieDetails,
+  hasHalf,
+  LIKES,
+  likesLabel,
+  nextRating,
+  RATINGS,
+  ratingLabel,
+  titleWithYear,
+  toggleHalf,
+  toggleLike,
+  watchedLabel,
+} from "@/lib/movies/movies";
 import { providerNames, type MovieInfo } from "@/lib/movies/tmdb";
 import type { Movie } from "@/lib/supabase/types";
 
@@ -110,6 +124,20 @@ export function MovieSheet({
     });
 
   const watched = movie.status === "watched";
+  const liked = movie.liked ?? [];
+
+  const saveRating = (next: number | null) =>
+    run(async () =>
+      undoToast(
+        next ? `Voto: ${ratingLabel(next)}` : "Voto tolto",
+        await setRating(movie, next),
+      ),
+    );
+  // Le voci si accendono e spengono da sole: ogni tocco si annulla toccando di nuovo.
+  const saveLiked = (next: string[]) =>
+    run(async () => {
+      await setLiked(movie, next);
+    });
   const details = movieDetails(movie, 4);
   const providers = info?.providers;
   const eveningDay = evening
@@ -146,6 +174,102 @@ export function MovieSheet({
           ) : null}
         </div>
       </div>
+
+      {watched && (canEdit || movie.rating || liked.length > 0) ? (
+        <section
+          aria-label="Voto"
+          className="flex flex-col gap-3 rounded-[14px] border border-line px-3.5 py-2.5"
+        >
+          <h3 className="label-mono">
+            {movie.rating
+              ? `Voto: ${ratingLabel(movie.rating)}`
+              : canEdit
+                ? "Che voto gli dai?"
+                : "Voto"}
+          </h3>
+          {canEdit ? (
+            <>
+              <div
+                role="group"
+                aria-label="Voto da 1 a 10"
+                className="grid grid-cols-5 gap-2"
+              >
+                {RATINGS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={
+                      movie.rating !== null && Math.floor(movie.rating) === n
+                    }
+                    disabled={busy}
+                    onClick={() => void saveRating(nextRating(movie.rating, n))}
+                    className={`min-h-[44px] rounded-[12px] border text-[15px] ${
+                      movie.rating !== null && Math.floor(movie.rating) === n
+                        ? "border-transparent bg-accent-fill text-on-accent"
+                        : "border-line bg-surface hover:bg-surface-2"
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                aria-pressed={hasHalf(movie.rating)}
+                disabled={busy || movie.rating === null || movie.rating >= 10}
+                onClick={() => void saveRating(toggleHalf(movie.rating))}
+                className={`min-h-[44px] self-start rounded-full border px-4 text-sm disabled:opacity-40 ${
+                  hasHalf(movie.rating)
+                    ? "border-transparent bg-accent-fill text-on-accent"
+                    : "border-line bg-surface hover:bg-surface-2"
+                }`}
+              >
+                + mezzo punto
+              </button>
+              {movie.rating ? (
+                <p className="text-xs text-text-3">
+                  Tocca di nuovo il numero per togliere il voto.
+                </p>
+              ) : null}
+            </>
+          ) : null}
+
+          {canEdit || liked.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <h4 className="label-mono">Cosa ti è piaciuto</h4>
+              {canEdit ? (
+                <div
+                  role="group"
+                  aria-label="Cosa ti è piaciuto"
+                  className="flex flex-wrap gap-2"
+                >
+                  {LIKES.map((l) => {
+                    const on = liked.includes(l.key);
+                    return (
+                      <button
+                        key={l.key}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={busy}
+                        onClick={() => void saveLiked(toggleLike(liked, l.key))}
+                        className={`min-h-[44px] rounded-full border px-4 text-sm ${
+                          on
+                            ? "border-transparent bg-accent-fill text-on-accent"
+                            : "border-line bg-surface hover:bg-surface-2"
+                        }`}
+                      >
+                        {l.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-sm text-text-2">{likesLabel(liked)}</p>
+              )}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {movie.overview ? (
         <p className="text-sm leading-relaxed text-text-2">{movie.overview}</p>
