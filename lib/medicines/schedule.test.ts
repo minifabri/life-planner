@@ -29,6 +29,7 @@ const med = (over: Partial<Medicine> & { id: string }): Medicine => ({
   weekdays: [],
   cycle_on: null,
   cycle_off: null,
+  cycle_unit: "week",
   start_date: "2026-10-01",
   end_date: null,
   created_at: "2026-09-30T10:00:00.000Z",
@@ -70,6 +71,18 @@ describe("quando va presa", () => {
     const two = med({ id: "b", schedule: "cycle", cycle_on: 2, cycle_off: 2, start_date: "2026-10-01" });
     expect(["2026-10-01", "2026-10-14", "2026-10-15", "2026-10-28", "2026-10-29"].map((d) => isDueOn(two, d))).toEqual([true, true, false, false, true]);
     expect(nextDueDay(one, "2026-10-09")).toBe("2026-10-15");
+  });
+
+  it("a cicli di giorni, contati dall'inizio (15 sì, 15 no)", () => {
+    const m = med({ id: "a", schedule: "cycle", cycle_on: 15, cycle_off: 15, cycle_unit: "day", start_date: "2026-12-01" });
+    expect(["2026-12-01", "2026-12-15", "2026-12-16", "2026-12-30", "2026-12-31", "2027-01-14", "2027-01-15"].map((d) => isDueOn(m, d))).toEqual([
+      true, true, false, false, true, true, false,
+    ]);
+    expect(nextDueDay(m, "2026-12-20")).toBe("2026-12-31");
+    const alt = med({ id: "b", schedule: "cycle", cycle_on: 1, cycle_off: 2, cycle_unit: "day", start_date: "2026-12-01" });
+    expect(["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"].map((d) => isDueOn(alt, d))).toEqual([true, false, false, true]);
+    expect(scheduleSummary(m, "2026-12-11")).toBe("Mattina · 15 giorni sì, 15 giorni no");
+    expect(scheduleSummary({ ...alt, cycle_on: 1, cycle_off: 1 }, "2026-12-11")).toBe("Mattina · 1 giorno sì, 1 giorno no");
   });
 
   it("fasi e riassunto", () => {
@@ -166,12 +179,16 @@ describe("storico", () => {
 });
 
 describe("scheda", () => {
-  const draft: MedicineDraft = { name: " Magnesio ", kind: "supplement", morning: false, evening: true, schedule: "cycle", weekdays: [2], cycle_on: 1, cycle_off: 1, start_date: "2026-10-21", end_date: "" };
+  const draft: MedicineDraft = { name: " Magnesio ", kind: "supplement", morning: false, evening: true, schedule: "cycle", weekdays: [2], cycle_on: 1, cycle_off: 1, cycle_unit: "week", start_date: "2026-10-21", end_date: "" };
   it("controlli e pulizia", () => {
     expect(draftProblem({ ...draft, name: " " })).toBe("Scrivi il nome.");
     expect(draftProblem({ ...draft, evening: false })).toBe("Scegli mattina, sera o tutte e due.");
     expect(draftProblem({ ...draft, end_date: "2026-10-01" })).toBe("La fine viene prima dell'inizio.");
     expect(draftProblem(draft)).toBeNull();
+    expect(draftProblem({ ...draft, cycle_unit: "day", cycle_off: null })).toBe("Indica i giorni sì e i giorni no.");
+    expect(draftProblem({ ...draft, cycle_unit: "day", cycle_on: 120 })).toBeNull();
+    expect(draftProblem({ ...draft, cycle_unit: "week", cycle_on: 120 })).toBe("Il ciclo può durare al massimo un anno per parte.");
+    expect(cleanDraft({ ...draft, schedule: "daily", cycle_unit: "day" })).toMatchObject({ cycle_on: null, cycle_unit: "week" });
     expect(cleanDraft(draft)).toMatchObject({ name: "Magnesio", weekdays: [], cycle_on: 1, end_date: null });
   });
 });

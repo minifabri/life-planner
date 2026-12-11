@@ -16,7 +16,7 @@ export const MEDICINE_BODY = "Tocca per segnare cosa hai preso.";
 export const SLOT_TITLE: Record<MedicineSlot, string> = { morning: "Promemoria del mattino", evening: "Promemoria della sera" };
 
 export function planMedicineReminders(input: {
-  medicines: Pick<Medicine, "id" | "morning" | "evening" | "schedule" | "weekdays" | "cycle_on" | "cycle_off" | "start_date" | "end_date" | "created_at">[];
+  medicines: Pick<Medicine, "id" | "morning" | "evening" | "schedule" | "weekdays" | "cycle_on" | "cycle_off" | "cycle_unit" | "start_date" | "end_date" | "created_at">[];
   doses: Pick<MedicineDose, "medicine_id" | "day" | "slot" | "status" | "remind_at" | "updated_at" | "id">[];
   times: SlotTimes;
   tz: string;

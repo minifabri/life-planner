@@ -139,7 +139,9 @@ Deno.serve(async (req: Request) => {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, {
           TTL: 60 * 60,
-          urgency: "normal",
+          // "high": sono avvisi a un orario preciso (medicine, eventi). Con "normal" Apple (priorità APNs 5) può
+          // trattenerli quando l'iPhone risparmia energia, e consegnarli in ritardo o, oltre il TTL, mai.
+          urgency: "high",
         });
         delivered = true;
         await db.from("push_subscriptions").update({ last_success_at: new Date().toISOString() }).eq("id", s.id);
@@ -271,7 +273,7 @@ async function planFor(db: Db, owner: string, from: Date, to: Date): Promise<Pla
   // Medicine (D74) e risposte degli ultimi giorni: servono per sapere cosa è ancora aperto e i "ricordamelo".
   const { data: medicines, error: medicinesError } = await db
     .from("medicines")
-    .select("id, morning, evening, schedule, weekdays, cycle_on, cycle_off, start_date, end_date, created_at")
+    .select("id, morning, evening, schedule, weekdays, cycle_on, cycle_off, cycle_unit, start_date, end_date, created_at")
     .eq("owner_id", owner);
   if (medicinesError) throw new Error(medicinesError.message);
   let doses: unknown[] = [];

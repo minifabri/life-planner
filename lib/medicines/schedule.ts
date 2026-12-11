@@ -1,6 +1,6 @@
 import { addDays, atLocalTime, diffDays, isoWeekday, localTimeString, shortDate, trimTime, type LocalDate } from "../dates/local";
 import { localDateString } from "../dates/today";
-import type { Medicine, MedicineDose, MedicineKind, MedicineSlot } from "../supabase/types";
+import type { Medicine, MedicineCycleUnit, MedicineDose, MedicineKind, MedicineSlot } from "../supabase/types";
 
 /**
  * Medicine e integratori (D74). Logica pura: quando una medicina va presa, cosa chiedere in Oggi
@@ -21,7 +21,7 @@ export function slotTimes(p: { medicine_morning_time?: string | null; medicine_e
   return { morning: trimTime(p?.medicine_morning_time ?? "08:00"), evening: trimTime(p?.medicine_evening_time ?? "21:00") };
 }
 
-type Schedulable = Pick<Medicine, "morning" | "evening" | "schedule" | "weekdays" | "cycle_on" | "cycle_off" | "start_date" | "end_date">;
+type Schedulable = Pick<Medicine, "morning" | "evening" | "schedule" | "weekdays" | "cycle_on" | "cycle_off" | "cycle_unit" | "start_date" | "end_date">;
 
 export function slotsOf(m: Pick<Medicine, "morning" | "evening">): MedicineSlot[] {
   return SLOTS.filter((s) => m[s]);
@@ -34,9 +34,9 @@ export function isDueOn(m: Schedulable, day: LocalDate): boolean {
   if (m.schedule === "cycle") {
     const on = m.cycle_on ?? 1;
     const off = m.cycle_off ?? 0;
-    // Le settimane si contano dalla data di inizio, che apre sempre una settimana "sì".
-    const week = Math.floor(diffDays(day, m.start_date) / 7);
-    return week % (on + off) < on;
+    // I periodi (giorni o settimane) si contano dalla data di inizio, che apre sempre un periodo "sì".
+    const period = Math.floor(diffDays(day, m.start_date) / (m.cycle_unit === "day" ? 1 : 7));
+    return period % (on + off) < on;
   }
   return true;
 }
@@ -157,14 +157,18 @@ export function scheduleSummary(m: Schedulable, today: LocalDate): string {
     m.schedule === "weekdays"
       ? [...m.weekdays].sort().map((d) => WEEKDAY_SHORT[d - 1]).join(", ")
       : m.schedule === "cycle"
-        ? `${weeks(m.cycle_on ?? 1)} sì, ${weeks(m.cycle_off ?? 1)} no`
+        ? `${periods(m.cycle_on ?? 1, m.cycle_unit)} sì, ${periods(m.cycle_off ?? 1, m.cycle_unit)} no`
         : "tutti i giorni";
   const from = m.start_date > today ? `dal ${shortDate(m.start_date)}` : null;
   const to = m.end_date ? `fino al ${shortDate(m.end_date)}` : null;
   return [when, rhythm, [from, to].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 }
 
-const weeks = (n: number) => (n === 1 ? "1 settimana" : `${n} settimane`);
+const periods = (n: number, unit: MedicineCycleUnit) =>
+  unit === "day" ? (n === 1 ? "1 giorno" : `${n} giorni`) : n === 1 ? "1 settimana" : `${n} settimane`;
+
+/** Massimo di periodi sì o no in un ciclo: un anno. */
+export const CYCLE_MAX: Record<MedicineCycleUnit, number> = { day: 365, week: 52 };
 
 export type MedicinePhase = "active" | "upcoming" | "ended";
 
@@ -208,14 +212,15 @@ export function history(m: Medicine, doses: MedicineDose[], today: LocalDate, da
   return out;
 }
 
-export type MedicineDraft = Pick<Medicine, "name" | "kind" | "morning" | "evening" | "schedule" | "weekdays" | "cycle_on" | "cycle_off" | "start_date" | "end_date">;
+export type MedicineDraft = Pick<Medicine, "name" | "kind" | "morning" | "evening" | "schedule" | "weekdays" | "cycle_on" | "cycle_off" | "cycle_unit" | "start_date" | "end_date">;
 
 /** Cosa manca perché la scheda si possa salvare, in una frase; null se va bene. */
 export function draftProblem(d: MedicineDraft): string | null {
   if (!d.name.trim()) return "Scrivi il nome.";
   if (!d.morning && !d.evening) return "Scegli mattina, sera o tutte e due.";
   if (d.schedule === "weekdays" && d.weekdays.length === 0) return "Scegli almeno un giorno.";
-  if (d.schedule === "cycle" && (!d.cycle_on || !d.cycle_off)) return "Indica le settimane sì e le settimane no.";
+  if (d.schedule === "cycle" && (!d.cycle_on || !d.cycle_off)) return d.cycle_unit === "day" ? "Indica i giorni sì e i giorni no." : "Indica le settimane sì e le settimane no.";
+  if (d.schedule === "cycle" && Math.max(d.cycle_on ?? 0, d.cycle_off ?? 0) > CYCLE_MAX[d.cycle_unit]) return "Il ciclo può durare al massimo un anno per parte.";
   if (!d.start_date) return "Indica la data di inizio.";
   if (d.end_date && d.end_date < d.start_date) return "La fine viene prima dell'inizio.";
   return null;
@@ -229,6 +234,7 @@ export function cleanDraft(d: MedicineDraft): MedicineDraft {
     weekdays: d.schedule === "weekdays" ? [...new Set(d.weekdays)].sort() : [],
     cycle_on: d.schedule === "cycle" ? d.cycle_on : null,
     cycle_off: d.schedule === "cycle" ? d.cycle_off : null,
+    cycle_unit: d.schedule === "cycle" ? d.cycle_unit : "week",
     end_date: d.end_date || null,
   };
 }

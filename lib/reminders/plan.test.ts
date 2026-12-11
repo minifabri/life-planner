@@ -385,6 +385,7 @@ describe("medicine (D74)", () => {
     weekdays: [],
     cycle_on: null,
     cycle_off: null,
+    cycle_unit: "week" as const,
     start_date: "2026-10-01",
     end_date: null,
     created_at: "2026-10-01T06:00:00.000Z",

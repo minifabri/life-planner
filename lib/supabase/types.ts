@@ -440,6 +440,8 @@ export type QuestionAnswer = {
 export type MedicineKind = "medicine" | "supplement";
 export type MedicineSlot = "morning" | "evening";
 export type MedicineSchedule = "daily" | "weekdays" | "cycle";
+/** Unità del ciclo: giorni (es. 15 sì, 15 no) o settimane. */
+export type MedicineCycleUnit = "day" | "week";
 
 /** Una medicina o un integratore (D74). */
 export type Medicine = {
@@ -451,9 +453,10 @@ export type Medicine = {
   schedule: MedicineSchedule;
   /** Con `schedule = "weekdays"`: 1 = lunedì … 7 = domenica. */
   weekdays: number[];
-  /** Con `schedule = "cycle"`: settimane sì e settimane no, dalla data di inizio. */
+  /** Con `schedule = "cycle"`: periodi sì e periodi no, dalla data di inizio, nell'unità di `cycle_unit`. */
   cycle_on: number | null;
   cycle_off: number | null;
+  cycle_unit: MedicineCycleUnit;
   start_date: string;
   end_date: string | null;
   created_at: string;
