@@ -1,8 +1,9 @@
 // Strumenti che il dot può chiamare (Responses API, function calling), in sola lettura (incremento 56).
 // Quali ci sono dipende dai permessi per sezione: senza «Legge» una sezione non entra mai nei dati dati al modello.
+import { WRITE_TOOLS, type WriteToolName } from "./proposals";
 import { sectionLabel, type AssistantSectionId, type SectionsConfig } from "./sections";
 
-export type ToolName = "get_agenda" | "get_lists";
+export type ToolName = "get_agenda" | "get_lists" | WriteToolName;
 
 export type ToolDef = {
   type: "function";
@@ -19,10 +20,79 @@ export function readableNow(cfg: SectionsConfig): ReadableId[] {
   return READABLE_NOW.filter((id) => cfg[id].read);
 }
 
+/** Sezione che un permesso di modifica sblocca per ogni strumento di scrittura. */
+export const WRITE_SECTION = { propose_task: "tasks", propose_event: "events", propose_shopping: "shopping", propose_wishlist: "wishlist" } as const satisfies Record<WriteToolName, ReadableId>;
+
+export function writableNow(cfg: SectionsConfig): ReadableId[] {
+  return READABLE_NOW.filter((id) => cfg[id].write);
+}
+
 export const MAX_TOOL_ROUNDS = 4;
 const MAX_OUTPUT_CHARS = 24_000;
 
 const DATE = { type: "string", description: "Data nel formato AAAA-MM-GG." };
+const TIME = { type: "string", description: "Ora locale HH:mm." };
+const ATTENTION = { type: "string", enum: ["low", "medium", "high"], description: "low (normale), medium (notifica), high (importante). Di base low." };
+const PROPOSE = "Prepara una proposta: non salva nulla da sola. L'app mostra una scheda e chi la usa conferma (oppure, se ha scelto così, l'app salva subito con Annulla). ";
+
+const WRITE_DEFS: Record<WriteToolName, ToolDef> = {
+  propose_task: {
+    type: "function",
+    name: "propose_task",
+    description: PROPOSE + "Un'attività. Con solo due_date è «da fare entro»; senza date è per oggi.",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, notes: { type: "string" }, date: DATE, due_date: DATE, time: TIME, duration_min: { type: "integer", description: "Minuti, da 1 a 1440." }, attention: ATTENTION, remind: { type: "boolean", description: "Con notifica all'ora indicata." } },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  propose_event: {
+    type: "function",
+    name: "propose_event",
+    description: PROPOSE + "Un evento del calendario. Senza start_time è di tutto il giorno.",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, date: DATE, end_date: DATE, start_time: TIME, end_time: TIME, location: { type: "string" }, notes: { type: "string" }, attention: ATTENTION },
+      required: ["title", "date"],
+      additionalProperties: false,
+    },
+  },
+  propose_shopping: {
+    type: "function",
+    name: "propose_shopping",
+    description: PROPOSE + "Articoli da aggiungere alla Spesa, al massimo 50; ciò che è già in lista non si ripete. Cibo sempre vegano se lo scegli tu.",
+    parameters: {
+      type: "object",
+      properties: { items: { type: "array", items: { type: "string", description: "Per esempio «2 latte di avena»." }, minItems: 1, maxItems: 50 } },
+      required: ["items"],
+      additionalProperties: false,
+    },
+  },
+  propose_wishlist: {
+    type: "function",
+    name: "propose_wishlist",
+    description: PROPOSE + "Prodotti da salvare nella Wishlist, al massimo 30.",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: 30,
+          items: {
+            type: "object",
+            properties: { name: { type: "string" }, brand: { type: "string" }, category: { type: "string" }, price: { type: ["number", "string"], description: "Euro, oppure testo come «~25 €»." }, url: { type: "string" }, notes: { type: "string" }, interest: { type: "integer", enum: [1, 2, 3] } },
+            required: ["name"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+  },
+};
 
 /** Gli strumenti consentiti: l'agenda serve se si può leggere almeno una tra Attività ed Eventi; le liste, una tra Spesa e Acquisti. */
 export function toolsFor(cfg: SectionsConfig): ToolDef[] {
@@ -48,6 +118,10 @@ export function toolsFor(cfg: SectionsConfig): ToolDef[] {
       description: "Legge la Spesa (articoli ancora da comprare) e la Wishlist (prodotti desiderati, dal più al meno voluto).",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     });
+  }
+  // Di scrittura: solo dove si può modificare. Si propone, non si salva.
+  for (const name of Object.keys(WRITE_TOOLS) as WriteToolName[]) {
+    if (cfg[WRITE_SECTION[name]].write) tools.push(WRITE_DEFS[name]);
   }
   return tools;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildInstructions, chatModels, cleanMessages, extractText, isPlausibleApiKey, keyHint, pickDefaultModel } from "./prompt";
-import { defaultSections, setAll } from "./sections";
+import { defaultSections, setAccess, setAll } from "./sections";
 import { DEFAULT_ASSISTANT_SETTINGS, dotAvailable, normalizeSettings } from "./settings";
 
 describe("buildInstructions", () => {
@@ -8,7 +8,8 @@ describe("buildInstructions", () => {
   it("è in italiano neutro, vegano e onesto sui limiti", () => {
     expect(text).toContain("italiano");
     expect(text).toContain("vegano");
-    expect(text).toContain("Non modifichi nulla");
+    expect(text).toContain("Puoi solo proporre aggiunte");
+    expect(text).toContain("Non dire mai che qualcosa è stato aggiunto");
     expect(text).toContain("2026-12-16");
     expect(text).toContain("neutro rispetto al genere");
   });
@@ -16,6 +17,13 @@ describe("buildInstructions", () => {
     expect(text).toContain("sintetico");
     expect(text).toContain("Attività");
     expect(text).not.toContain("Medicine");
+  });
+  it("senza «Modifica» dice che non modifica nulla", () => {
+    let cfg = defaultSections();
+    for (const id of ["tasks", "events", "shopping", "wishlist"] as const) cfg = setAccess(cfg, id, { write: false });
+    const t = buildInstructions({ tone: "amichevole", sections: cfg, today: "2026-12-16", timezone: "Europe/Rome" });
+    expect(t).toContain("Non modifichi nulla");
+    expect(t).not.toContain("propose_");
   });
   it("senza sezioni leggibili dice che non ha accesso ai dati", () => {
     const none = buildInstructions({ tone: "amichevole", sections: setAll(defaultSections(), false), today: "2026-12-16", timezone: "Europe/Rome" });

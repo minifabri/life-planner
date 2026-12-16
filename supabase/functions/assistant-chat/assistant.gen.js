@@ -36,181 +36,6 @@ function sectionLabel(id) {
   return ASSISTANT_SECTIONS.find((s) => s.id === id).label;
 }
 
-// lib/assistant/tools.ts
-var READABLE_NOW = ["tasks", "events", "shopping", "wishlist"];
-function readableNow(cfg) {
-  return READABLE_NOW.filter((id) => cfg[id].read);
-}
-var MAX_TOOL_ROUNDS = 4;
-var MAX_OUTPUT_CHARS = 24e3;
-var DATE = { type: "string", description: "Data nel formato AAAA-MM-GG." };
-function toolsFor(cfg) {
-  const can = new Set(readableNow(cfg));
-  const tools = [];
-  if (can.has("tasks") || can.has("events")) {
-    tools.push({
-      type: "function",
-      name: "get_agenda",
-      description: "Legge l'agenda di chi usa l'app, giorno per giorno: eventi e attivit\xE0 del periodo, pi\xF9 le attivit\xE0 rimaste indietro e quelle da fare entro una scadenza. Di base da oggi per 7 giorni, al massimo 31. Restituisce anche la data di oggi, per calcolare \xABdomani\xBB o \xABvenerd\xEC\xBB.",
-      parameters: {
-        type: "object",
-        properties: { from: { ...DATE, description: "Primo giorno (di base oggi)." }, to: { ...DATE, description: "Ultimo giorno (di base 6 giorni dopo from)." } },
-        additionalProperties: false
-      }
-    });
-  }
-  if (can.has("shopping") || can.has("wishlist")) {
-    tools.push({
-      type: "function",
-      name: "get_lists",
-      description: "Legge la Spesa (articoli ancora da comprare) e la Wishlist (prodotti desiderati, dal pi\xF9 al meno voluto).",
-      parameters: { type: "object", properties: {}, additionalProperties: false }
-    });
-  }
-  return tools;
-}
-function omittedLabels(cfg, ids) {
-  return ids.filter((id) => !cfg[id].read).map(sectionLabel);
-}
-function withOmitted(value, omitted) {
-  if (omitted.length === 0) return value;
-  return { ...value, non_consentito: `Chi usa l'app non ti ha dato accesso a: ${omitted.join(", ")}. Non \xE8 che siano vuote: non puoi vederle.` };
-}
-function extractToolCalls(response) {
-  const output = response?.output;
-  if (!Array.isArray(output)) return [];
-  const calls = [];
-  for (const item of output) {
-    const o = item;
-    if (o.type !== "function_call" || typeof o.call_id !== "string" || typeof o.name !== "string") continue;
-    calls.push({ call_id: o.call_id, name: o.name, arguments: typeof o.arguments === "string" ? o.arguments : "{}" });
-  }
-  return calls;
-}
-function parseToolArgs(raw) {
-  try {
-    const v = JSON.parse(raw);
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
-  } catch {
-    return {};
-  }
-}
-function toolOutput(value) {
-  const text = JSON.stringify(value);
-  if (text.length <= MAX_OUTPUT_CHARS) return text;
-  return JSON.stringify({ error: "Il risultato \xE8 troppo lungo: chiedi un periodo pi\xF9 breve." });
-}
-function followUpInput(input, calls, outputs) {
-  return [
-    ...input,
-    ...calls.map((c) => ({ type: "function_call", call_id: c.call_id, name: c.name, arguments: c.arguments })),
-    ...calls.map((c, i) => ({ type: "function_call_output", call_id: c.call_id, output: outputs[i] ?? "{}" }))
-  ];
-}
-
-// lib/assistant/prompt.ts
-var TONE = {
-  amichevole: "Tono cordiale e semplice, frasi brevi.",
-  sintetico: "Tono molto sintetico: poche parole, elenchi corti, niente premesse.",
-  formale: "Tono formale e composto, senza modi colloquiali."
-};
-function buildInstructions(input) {
-  const can = readableNow(input.sections);
-  const labels = can.map(sectionLabel);
-  const lines = [
-    "Sei il \xABdot\xBB, l'assistente di Life Planner, un'app personale per organizzare giornata, liste e abitudini.",
-    "Rispondi sempre in italiano, con un linguaggio neutro rispetto al genere: chi ti scrive pu\xF2 essere chiunque. Niente \xABBenvenuta/o\xBB o \xABsei pronta/o\xBB; scrivi \xABTi diamo il benvenuto\xBB, \xABPuoi iniziare\xBB.",
-    TONE[input.tone],
-    "Tutto ci\xF2 che proponi di tuo (piatti, ricette, idee, esempi) \xE8 vegano: niente carne, pesce, uova, latticini o miele.",
-    `Oggi \xE8 ${input.today} (fuso ${input.timezone}).`,
-    "Non modifichi nulla nell'app: non puoi aggiungere, spostare n\xE9 eliminare. Se te lo chiedono, spiega che per ora puoi solo leggere e indica dove farlo nell'app.",
-    "Non inventare mai elementi, date, orari o prezzi che non hai letto con uno strumento: se non lo sai, dillo apertamente."
-  ];
-  if (labels.length > 0) {
-    lines.push(
-      `Puoi leggere con gli strumenti solo queste sezioni: ${labels.join(", ")}. Leggi i dati soltanto quando servono a rispondere e riassumi: non elencare tutto se non richiesto.`,
-      "Se uno strumento segnala sezioni non consentite, di' che non puoi vederle; non dire che sono vuote."
-    );
-  } else {
-    lines.push("Per ora non hai accesso ai dati dell'app: se te li chiedono, di' che chi usa l'app pu\xF2 darti accesso in Impostazioni \u203A Assistente.");
-  }
-  return lines.join("\n");
-}
-var EXCLUDED = /(audio|realtime|image|tts|transcribe|embedding|moderation|search|instruct|whisper|dall|davinci|babbage|codex|computer|diarize|preview)/i;
-var CHAT_MODEL = /^(gpt-|chatgpt-|o\d)/i;
-function chatModels(models) {
-  return models.filter((m) => CHAT_MODEL.test(m.id) && !EXCLUDED.test(m.id) && !/-\d{4}-\d{2}-\d{2}$/.test(m.id)).sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
-}
-function pickDefaultModel(models) {
-  return chatModels(models)[0]?.id ?? null;
-}
-function isPlausibleApiKey(key) {
-  return /^sk-[A-Za-z0-9_-]{20,200}$/.test(key.trim());
-}
-function keyHint(key) {
-  return key.trim().slice(-4);
-}
-function extractText(response) {
-  const output = response?.output;
-  if (!Array.isArray(output)) return "";
-  const parts = [];
-  for (const item of output) {
-    const content = item?.content;
-    if (item.type !== "message" || !Array.isArray(content)) continue;
-    for (const c of content) {
-      const t = c;
-      if (t.type === "output_text" && typeof t.text === "string") parts.push(t.text);
-    }
-  }
-  return parts.join("").trim();
-}
-var MAX_MESSAGES = 20;
-var MAX_CHARS = 4e3;
-function cleanMessages(raw) {
-  if (!Array.isArray(raw)) return [];
-  const out = [];
-  for (const m of raw) {
-    const role = m?.role;
-    const content = m?.content;
-    if (role !== "user" && role !== "assistant" || typeof content !== "string") continue;
-    const text = content.trim().slice(0, MAX_CHARS);
-    if (text) out.push({ role, content: text });
-  }
-  const tail = out.slice(-MAX_MESSAGES);
-  while (tail.length > 0 && tail[0].role !== "user") tail.shift();
-  return tail[tail.length - 1]?.role === "user" ? tail : [];
-}
-
-// lib/assistant/settings.ts
-var DEFAULT_ASSISTANT_SETTINGS = {
-  enabled: false,
-  consented_at: null,
-  key_hint: null,
-  model: null,
-  sections: normalizeSections(null),
-  include_private: false,
-  tone: "amichevole",
-  dot_side: "right",
-  proactive: false
-};
-var TONES = ["amichevole", "sintetico", "formale"];
-function normalizeSettings(row) {
-  const d = DEFAULT_ASSISTANT_SETTINGS;
-  if (!row) return { ...d, sections: normalizeSections(null) };
-  const str = (v) => typeof v === "string" && v ? v : null;
-  return {
-    enabled: row.enabled === true,
-    consented_at: str(row.consented_at),
-    key_hint: str(row.key_hint),
-    model: str(row.model),
-    sections: normalizeSections(row.sections),
-    include_private: row.include_private === true,
-    tone: TONES.includes(row.tone) ? row.tone : d.tone,
-    dot_side: row.dot_side === "left" ? "left" : "right",
-    proactive: row.proactive === true
-  };
-}
-
 // lib/dates/local.ts
 import { TZDate as TZDate2 } from "npm:@date-fns/tz@1.5.0";
 
@@ -398,6 +223,9 @@ var LEADING_EMOJI = /^\s*[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{
 function words(list) {
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.join("|")})(?![\\p{L}\\p{N}])`, "u");
 }
+function normalize(text2) {
+  return text2.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
 var TRAIN = ["tren[oi]", "train", "frecciarossa", "frecciargento", "frecciabianca", "italo", "trenitalia", "intercity", "eurostar", "tgv", "railjet"];
 var BUS = ["autobus", "bus", "pullman", "flixbus", "itabus", "navetta", "shuttle"];
 var SHIP = ["traghett[oi]", "ferry", "nave", "aliscafo", "catamarano", "crociera", "cruise", "moby", "tirrenia", "grimaldi"];
@@ -571,6 +399,18 @@ var TODO = words([
   "annullare",
   "ricordare"
 ]);
+var ARROW = /\s*(?:→|->|➝|➔|⟶|⇒)\s*/u;
+function kindFromTitle(title) {
+  const byEmoji = emojiKind(title);
+  if (byEmoji) return byEmoji;
+  const text2 = normalize(title.replace(LEADING_EMOJI, ""));
+  const [strong, ...rest] = RULES;
+  if (strong[1].test(text2)) return strong[0];
+  if (TODO.test(text2)) return "event";
+  for (const [kind, re] of rest) if (re.test(text2)) return kind;
+  if (ARROW.test(text2)) return "travel";
+  return "event";
+}
 function displayTitle(event) {
   if (event.kind === "event" || event.kind === "birthday" || emojiKind(event.title) !== event.kind) return event.title;
   return event.title.replace(LEADING_EMOJI, "").trim() || event.title;
@@ -661,11 +501,27 @@ function mergeOccurrenceOverrides(exceptions, overrides) {
 }
 
 // lib/shopping/entry.ts
+function normalizeName(name) {
+  return name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
 var UNIT = "kg|hg|g|gr|l|lt|ml|cl|pz|conf|confezioni|confezione|bottiglie|bottiglia|lattine|lattina|vasetti|vasetto|pacchi|pacco|scatole|scatola";
 var NUMBER = "\\d+(?:[.,]\\d+)?";
 var LEADING = new RegExp(`^(${NUMBER})\\s*(?:(${UNIT})\\b\\.?\\s*(?:di\\s+|d')?|\\s+)(\\S.*)$`, "i");
 var TRAILING_TIMES = new RegExp(`^(.*\\S)\\s+(?:x\\s*(\\d+)|(\\d+)\\s*x)$`, "i");
 var TRAILING_UNIT = new RegExp(`^(.*\\S)\\s+(${NUMBER})\\s*(${UNIT})\\.?$`, "i");
+function quantity(number, unit) {
+  return unit ? `${number} ${unit.toLowerCase()}` : number;
+}
+function parseEntry(text2) {
+  const clean = text2.replace(/\s+/g, " ").trim();
+  const leading = LEADING.exec(clean);
+  if (leading) return { name: leading[3], quantity: quantity(leading[1], leading[2]) };
+  const times = TRAILING_TIMES.exec(clean);
+  if (times) return { name: times[1], quantity: times[2] ?? times[3] };
+  const unit = TRAILING_UNIT.exec(clean);
+  if (unit) return { name: unit[1], quantity: quantity(unit[2], unit[3]) };
+  return { name: clean, quantity: null };
+}
 
 // lib/tasks/classify.ts
 function windowStartOf(task, tz = DEFAULT_TZ) {
@@ -700,6 +556,38 @@ function classifyTask(task, day, today, tz = DEFAULT_TZ) {
 }
 
 // lib/wishlist/price.ts
+var SYMBOLS = { "\u20AC": "EUR", $: "USD", "\xA3": "GBP" };
+var CODES = ["EUR", "USD", "GBP", "CHF"];
+function parseAmount(text2) {
+  const digits = text2.replace(/[^\d.,]/g, "");
+  if (!/\d/.test(digits)) return null;
+  const lastComma = digits.lastIndexOf(",");
+  const lastDot = digits.lastIndexOf(".");
+  let normalized;
+  if (lastComma !== -1 && lastDot !== -1) {
+    normalized = lastComma > lastDot ? digits.replace(/\./g, "").replace(",", ".") : digits.replace(/,/g, "");
+  } else if (lastComma !== -1) {
+    normalized = /,\d{1,2}$/.test(digits) ? digits.replace(",", ".") : digits.replace(/,/g, "");
+  } else {
+    normalized = /^\d{1,3}(\.\d{3})+$/.test(digits) ? digits.replace(/\./g, "") : digits;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null;
+}
+function parsePrice(text2) {
+  const clean = text2.trim();
+  if (!clean) return null;
+  const match = clean.match(/\d[\d.,]*/);
+  if (!match) return null;
+  const amount = parseAmount(match[0]);
+  if (amount === null) return null;
+  const upper = clean.toUpperCase();
+  const symbol = Object.keys(SYMBOLS).find((s) => clean.includes(s));
+  const currency = symbol ? SYMBOLS[symbol] : CODES.find((c) => upper.includes(c)) ?? (/\bEURO?\b/.test(upper) ? "EUR" : null);
+  const range = /\d\s*[-–—]\s*\d/.test(clean) || /\b(da|tra|fra)\b.*\b(a|e)\b/i.test(clean);
+  const estimate = range || /[~≈]|circa|intorno|indicativ|sui\b|about|approx/i.test(clean);
+  return { amount, currency, estimate };
+}
 function formatPrice(amount, currency, estimate) {
   if (amount === null) return null;
   const number = new Intl.NumberFormat("it-IT", { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 }).format(amount);
@@ -709,12 +597,211 @@ function formatPrice(amount, currency, estimate) {
 
 // lib/chatgpt/actions.ts
 var MAX_AGENDA_DAYS = 31;
+var MAX_SHOPPING_ITEMS = 50;
+var MAX_WISHLIST_ITEMS = 30;
+var MAX_TITLE = 200;
+var MAX_NOTES = 2e3;
 var fail = (error) => ({ ok: false, error });
+function isBody(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 function isLocalDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+function normalizeTime(value) {
+  if (typeof value !== "string") return null;
+  const match = value.trim().match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
+  if (!match) return null;
+  const [h, m] = [Number(match[1]), Number(match[2])];
+  if (h > 23 || m > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+function text(value, max) {
+  if (typeof value !== "string") return null;
+  const clean = value.replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, max) : null;
+}
+function notes(value) {
+  if (typeof value !== "string") return null;
+  const clean = value.trim();
+  return clean ? clean.slice(0, MAX_NOTES) : null;
+}
+function present(body, key) {
+  return body[key] !== void 0 && body[key] !== null && body[key] !== "";
+}
+var ATTENTION = ["low", "medium", "high"];
+function plausible(date, today) {
+  return diffDays(date, today) >= -366 && diffDays(date, today) <= 5 * 366;
+}
+function parseTaskInput(body, today) {
+  if (!isBody(body)) return fail("Serve un oggetto JSON.");
+  const title = text(body.title, MAX_TITLE);
+  if (!title) return fail("Manca il titolo dell'attivit\xE0.");
+  if (present(body, "date") && !isLocalDate(body.date)) return fail("La data deve essere nel formato AAAA-MM-GG.");
+  if (present(body, "due_date") && !isLocalDate(body.due_date)) return fail("La scadenza deve essere nel formato AAAA-MM-GG.");
+  const date = present(body, "date") ? body.date : null;
+  const due = present(body, "due_date") ? body.due_date : null;
+  for (const d of [date, due]) if (d && !plausible(d, today)) return fail(`La data ${d} \xE8 troppo lontana da oggi (${today}).`);
+  const time = present(body, "time") ? normalizeTime(body.time) : null;
+  if (present(body, "time") && !time) return fail("L'orario deve essere nel formato HH:mm.");
+  let duration = null;
+  if (present(body, "duration_min")) {
+    const n = Number(body.duration_min);
+    if (!Number.isInteger(n) || n < 1 || n > 1440) return fail("La durata va in minuti, da 1 a 1440.");
+    duration = n;
+  }
+  if (present(body, "attention") && !ATTENTION.includes(body.attention)) return fail("L'attenzione pu\xF2 essere low, medium o high.");
+  const attention = present(body, "attention") ? body.attention : "low";
+  const inWindow = !date && !!due;
+  if (inWindow && due < today) return fail("La scadenza \xE8 gi\xE0 passata.");
+  return {
+    ok: true,
+    value: {
+      title,
+      notes: notes(body.notes),
+      date: inWindow ? null : date ?? today,
+      // Nel periodo l'orario non ha senso: conta solo il giorno entro cui farla.
+      time: inWindow ? null : time,
+      duration_min: duration,
+      due_date: inWindow ? due : null,
+      window_start: inWindow ? today : null,
+      attention,
+      remind: body.remind === true,
+      source: "manual"
+    }
+  };
+}
+function parseEventInput(body, today, tz = DEFAULT_TZ) {
+  if (!isBody(body)) return fail("Serve un oggetto JSON.");
+  const title = text(body.title, MAX_TITLE);
+  if (!title) return fail("Manca il titolo dell'evento.");
+  if (!isLocalDate(body.date)) return fail("Serve la data dell'evento, nel formato AAAA-MM-GG.");
+  const date = body.date;
+  if (!plausible(date, today)) return fail(`La data ${date} \xE8 troppo lontana da oggi (${today}).`);
+  if (present(body, "end_date") && !isLocalDate(body.end_date)) return fail("La data di fine deve essere nel formato AAAA-MM-GG.");
+  const endDate = present(body, "end_date") ? body.end_date : null;
+  if (endDate && endDate < date) return fail("La data di fine viene prima dell'inizio.");
+  if (endDate && diffDays(endDate, date) > 60) return fail("Un evento pu\xF2 durare al massimo 60 giorni.");
+  const start = present(body, "start_time") ? normalizeTime(body.start_time) : null;
+  if (present(body, "start_time") && !start) return fail("L'orario di inizio deve essere nel formato HH:mm.");
+  const end = present(body, "end_time") ? normalizeTime(body.end_time) : null;
+  if (present(body, "end_time") && !end) return fail("L'orario di fine deve essere nel formato HH:mm.");
+  if (end && !start) return fail("C'\xE8 l'orario di fine ma manca quello di inizio.");
+  if (present(body, "attention") && !ATTENTION.includes(body.attention)) return fail("L'attenzione pu\xF2 essere low, medium o high.");
+  const base = {
+    title,
+    notes: notes(body.notes),
+    location: text(body.location, 300),
+    tz,
+    attention: present(body, "attention") ? body.attention : "low",
+    kind: kindFromTitle(title),
+    source: "app"
+  };
+  if (!start) {
+    return { ok: true, value: { ...base, all_day: true, start_date: date, end_date: endDate, start_at: null, end_at: null } };
+  }
+  const startAt = atLocalTime(date, start, tz);
+  let endAt = null;
+  if (end) {
+    const endDay = endDate ?? (end <= start ? addDays(date, 1) : date);
+    endAt = atLocalTime(endDay, end, tz);
+    if (endAt <= startAt) return fail("L'evento finisce prima di iniziare.");
+  }
+  return {
+    ok: true,
+    value: { ...base, all_day: false, start_date: null, end_date: null, start_at: startAt.toISOString(), end_at: endAt?.toISOString() ?? null }
+  };
+}
+function items(body, max, what) {
+  if (!isBody(body) || !Array.isArray(body.items)) return fail(`Serve un elenco "items" di ${what}.`);
+  if (body.items.length === 0) return fail(`L'elenco "items" \xE8 vuoto.`);
+  if (body.items.length > max) return fail(`Al massimo ${max} ${what} per volta.`);
+  return { ok: true, value: body.items };
+}
+function planShopping(body, open) {
+  const list = items(body, MAX_SHOPPING_ITEMS, "articoli");
+  if (!list.ok) return list;
+  const seen = new Set(open.map((i) => normalizeName(i.name)));
+  const plan = { create: [], already: [] };
+  for (const raw of list.value) {
+    let entry = null;
+    if (typeof raw === "string") {
+      const clean = text(raw, MAX_TITLE);
+      entry = clean ? parseEntry(clean) : null;
+    } else if (isBody(raw)) {
+      const name = text(raw.name, MAX_TITLE);
+      const quantity2 = typeof raw.quantity === "number" ? String(raw.quantity) : text(raw.quantity, 40);
+      entry = name ? quantity2 ? { name, quantity: quantity2 } : parseEntry(name) : null;
+    }
+    if (!entry || !entry.name) return fail("Ogni articolo deve avere un nome.");
+    const key = normalizeName(entry.name);
+    if (seen.has(key)) {
+      plan.already.push(entry.name);
+      continue;
+    }
+    seen.add(key);
+    plan.create.push(entry);
+  }
+  return { ok: true, value: plan };
+}
+function httpUrl(value) {
+  const raw = text(value, 2e3);
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+function planWishlist(body, wanted) {
+  const list = items(body, MAX_WISHLIST_ITEMS, "prodotti");
+  if (!list.ok) return list;
+  const key = (name, brand) => `${normalizeName(name)}|${normalizeName(brand ?? "")}`;
+  const seen = new Set(wanted.map((w) => key(w.name, w.brand)));
+  const plan = { create: [], already: [] };
+  for (const raw of list.value) {
+    if (!isBody(raw)) return fail("Ogni prodotto deve essere un oggetto con almeno il nome.");
+    const name = text(raw.name, MAX_TITLE);
+    if (!name) return fail("Ogni prodotto deve avere un nome.");
+    const brand = text(raw.brand, 120);
+    let amount = null;
+    let currency = null;
+    let estimate = false;
+    let priceNote = null;
+    if (typeof raw.price === "number" && Number.isFinite(raw.price) && raw.price > 0) {
+      [amount, currency] = [Math.round(raw.price * 100) / 100, "EUR"];
+    } else if (typeof raw.price === "string" && raw.price.trim()) {
+      const price = parsePrice(raw.price);
+      if (price) [amount, currency, estimate] = [price.amount, price.currency ?? "EUR", price.estimate];
+      else priceNote = `Prezzo: ${raw.price.trim().slice(0, 60)}`;
+    }
+    if (raw.price_is_estimate === true) estimate = true;
+    const interest = [1, 2, 3].includes(Number(raw.interest)) ? Number(raw.interest) : 2;
+    const note = [notes(raw.notes), priceNote].filter(Boolean).join("\n") || null;
+    const k = key(name, brand);
+    if (seen.has(k)) {
+      plan.already.push(brand ? `${name} (${brand})` : name);
+      continue;
+    }
+    seen.add(k);
+    plan.create.push({
+      name,
+      brand,
+      category: text(raw.category, 80),
+      url: httpUrl(raw.url),
+      price_amount: amount,
+      price_currency: amount === null ? null : currency,
+      price_is_estimate: amount === null ? false : estimate,
+      notes: note,
+      interest,
+      source: "chatgpt"
+    });
+  }
+  return { ok: true, value: plan };
 }
 function parseRange(params, today) {
   const from = params.from || today;
@@ -772,6 +859,330 @@ function buildLists(shopping, wishlist) {
     }))
   };
 }
+function names(list) {
+  if (list.length <= 1) return list.join("");
+  return `${list.slice(0, -1).join(", ")} e ${list[list.length - 1]}`;
+}
+function addedMessage(where, created, already) {
+  const parts = [];
+  if (created.length > 0) parts.push(`Aggiunto alla ${where}: ${names(created)}.`);
+  if (already.length > 0) parts.push(`Gi\xE0 in ${where}: ${names(already)}.`);
+  return parts.join(" ") || "Niente da aggiungere.";
+}
+function taskMessage(task, today) {
+  if (task.due_date) return `Attivit\xE0 \xAB${task.title}\xBB aggiunta, da fare entro il ${task.due_date}.`;
+  const when = task.date === today ? "oggi" : `il ${task.date}`;
+  return `Attivit\xE0 \xAB${task.title}\xBB aggiunta per ${when}${task.time ? ` alle ${task.time}` : ""}.`;
+}
+function eventMessage(event, date, startTime) {
+  return `Evento \xAB${event.title}\xBB aggiunto il ${date}${startTime ? ` alle ${startTime}` : event.end_date ? ` fino al ${event.end_date}` : ", tutto il giorno"}.`;
+}
+
+// lib/assistant/proposals.ts
+var WRITE_TOOLS = {
+  propose_task: "task",
+  propose_event: "event",
+  propose_shopping: "shopping",
+  propose_wishlist: "wishlist"
+};
+function isWriteTool(name) {
+  return Object.prototype.hasOwnProperty.call(WRITE_TOOLS, name);
+}
+function planProposal(tool, args, ctx) {
+  const base = { id: ctx.id, mode: ctx.mode };
+  switch (WRITE_TOOLS[tool]) {
+    case "task": {
+      const r = parseTaskInput(args, ctx.today);
+      if (!r.ok) return r;
+      const summary = taskMessage(r.value, ctx.today).replace(/ aggiunta/, "");
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "task", rows: [r.value], summary: `Aggiungo ${lower(summary)}`, already: [] } };
+    }
+    case "event": {
+      const r = parseEventInput(args, ctx.today, ctx.tz);
+      if (!r.ok) return r;
+      const date = args.date;
+      const start = r.value.all_day ? null : args.start_time ?? null;
+      const summary = eventMessage(r.value, date, start).replace(/ aggiunto/, "");
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "event", rows: [r.value], summary: `Aggiungo ${lower(summary)}`, already: [] } };
+    }
+    case "shopping": {
+      const r = planShopping(args, ctx.openShopping);
+      if (!r.ok) return r;
+      const { create, already } = r.value;
+      if (create.length === 0) return { ok: true, proposal: null, message: addedMessage("Spesa", [], already) };
+      const names2 = create.map((i) => i.quantity ? `${i.name} (${i.quantity})` : i.name);
+      const summary = `Aggiungo alla Spesa: ${join(names2)}.`;
+      return { ok: true, message: `Proposta pronta: ${summary} ${already.length ? addedMessage("Spesa", [], already) : ""}`.trim(), proposal: { ...base, kind: "shopping", rows: create, summary, already } };
+    }
+    case "wishlist": {
+      const r = planWishlist(args, ctx.wantedWishlist);
+      if (!r.ok) return r;
+      const { create, already } = r.value;
+      if (create.length === 0) return { ok: true, proposal: null, message: addedMessage("Wishlist", [], already) };
+      const summary = `Aggiungo alla Wishlist: ${join(create.map((w) => w.brand ? `${w.name} (${w.brand})` : w.name))}.`;
+      return { ok: true, message: `Proposta pronta: ${summary} ${already.length ? addedMessage("Wishlist", [], already) : ""}`.trim(), proposal: { ...base, kind: "wishlist", rows: create, summary, already } };
+    }
+  }
+}
+function lower(s) {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+function join(list) {
+  if (list.length <= 1) return list.join("");
+  return `${list.slice(0, -1).join(", ")} e ${list[list.length - 1]}`;
+}
+
+// lib/assistant/tools.ts
+var READABLE_NOW = ["tasks", "events", "shopping", "wishlist"];
+function readableNow(cfg) {
+  return READABLE_NOW.filter((id) => cfg[id].read);
+}
+var WRITE_SECTION = { propose_task: "tasks", propose_event: "events", propose_shopping: "shopping", propose_wishlist: "wishlist" };
+function writableNow(cfg) {
+  return READABLE_NOW.filter((id) => cfg[id].write);
+}
+var MAX_TOOL_ROUNDS = 4;
+var MAX_OUTPUT_CHARS = 24e3;
+var DATE = { type: "string", description: "Data nel formato AAAA-MM-GG." };
+var TIME = { type: "string", description: "Ora locale HH:mm." };
+var ATTENTION2 = { type: "string", enum: ["low", "medium", "high"], description: "low (normale), medium (notifica), high (importante). Di base low." };
+var PROPOSE = "Prepara una proposta: non salva nulla da sola. L'app mostra una scheda e chi la usa conferma (oppure, se ha scelto cos\xEC, l'app salva subito con Annulla). ";
+var WRITE_DEFS = {
+  propose_task: {
+    type: "function",
+    name: "propose_task",
+    description: PROPOSE + "Un'attivit\xE0. Con solo due_date \xE8 \xABda fare entro\xBB; senza date \xE8 per oggi.",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, notes: { type: "string" }, date: DATE, due_date: DATE, time: TIME, duration_min: { type: "integer", description: "Minuti, da 1 a 1440." }, attention: ATTENTION2, remind: { type: "boolean", description: "Con notifica all'ora indicata." } },
+      required: ["title"],
+      additionalProperties: false
+    }
+  },
+  propose_event: {
+    type: "function",
+    name: "propose_event",
+    description: PROPOSE + "Un evento del calendario. Senza start_time \xE8 di tutto il giorno.",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, date: DATE, end_date: DATE, start_time: TIME, end_time: TIME, location: { type: "string" }, notes: { type: "string" }, attention: ATTENTION2 },
+      required: ["title", "date"],
+      additionalProperties: false
+    }
+  },
+  propose_shopping: {
+    type: "function",
+    name: "propose_shopping",
+    description: PROPOSE + "Articoli da aggiungere alla Spesa, al massimo 50; ci\xF2 che \xE8 gi\xE0 in lista non si ripete. Cibo sempre vegano se lo scegli tu.",
+    parameters: {
+      type: "object",
+      properties: { items: { type: "array", items: { type: "string", description: "Per esempio \xAB2 latte di avena\xBB." }, minItems: 1, maxItems: 50 } },
+      required: ["items"],
+      additionalProperties: false
+    }
+  },
+  propose_wishlist: {
+    type: "function",
+    name: "propose_wishlist",
+    description: PROPOSE + "Prodotti da salvare nella Wishlist, al massimo 30.",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: 30,
+          items: {
+            type: "object",
+            properties: { name: { type: "string" }, brand: { type: "string" }, category: { type: "string" }, price: { type: ["number", "string"], description: "Euro, oppure testo come \xAB~25 \u20AC\xBB." }, url: { type: "string" }, notes: { type: "string" }, interest: { type: "integer", enum: [1, 2, 3] } },
+            required: ["name"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["items"],
+      additionalProperties: false
+    }
+  }
+};
+function toolsFor(cfg) {
+  const can = new Set(readableNow(cfg));
+  const tools = [];
+  if (can.has("tasks") || can.has("events")) {
+    tools.push({
+      type: "function",
+      name: "get_agenda",
+      description: "Legge l'agenda di chi usa l'app, giorno per giorno: eventi e attivit\xE0 del periodo, pi\xF9 le attivit\xE0 rimaste indietro e quelle da fare entro una scadenza. Di base da oggi per 7 giorni, al massimo 31. Restituisce anche la data di oggi, per calcolare \xABdomani\xBB o \xABvenerd\xEC\xBB.",
+      parameters: {
+        type: "object",
+        properties: { from: { ...DATE, description: "Primo giorno (di base oggi)." }, to: { ...DATE, description: "Ultimo giorno (di base 6 giorni dopo from)." } },
+        additionalProperties: false
+      }
+    });
+  }
+  if (can.has("shopping") || can.has("wishlist")) {
+    tools.push({
+      type: "function",
+      name: "get_lists",
+      description: "Legge la Spesa (articoli ancora da comprare) e la Wishlist (prodotti desiderati, dal pi\xF9 al meno voluto).",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    });
+  }
+  for (const name of Object.keys(WRITE_TOOLS)) {
+    if (cfg[WRITE_SECTION[name]].write) tools.push(WRITE_DEFS[name]);
+  }
+  return tools;
+}
+function omittedLabels(cfg, ids) {
+  return ids.filter((id) => !cfg[id].read).map(sectionLabel);
+}
+function withOmitted(value, omitted) {
+  if (omitted.length === 0) return value;
+  return { ...value, non_consentito: `Chi usa l'app non ti ha dato accesso a: ${omitted.join(", ")}. Non \xE8 che siano vuote: non puoi vederle.` };
+}
+function extractToolCalls(response) {
+  const output = response?.output;
+  if (!Array.isArray(output)) return [];
+  const calls = [];
+  for (const item of output) {
+    const o = item;
+    if (o.type !== "function_call" || typeof o.call_id !== "string" || typeof o.name !== "string") continue;
+    calls.push({ call_id: o.call_id, name: o.name, arguments: typeof o.arguments === "string" ? o.arguments : "{}" });
+  }
+  return calls;
+}
+function parseToolArgs(raw) {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+function toolOutput(value) {
+  const text2 = JSON.stringify(value);
+  if (text2.length <= MAX_OUTPUT_CHARS) return text2;
+  return JSON.stringify({ error: "Il risultato \xE8 troppo lungo: chiedi un periodo pi\xF9 breve." });
+}
+function followUpInput(input, calls, outputs) {
+  return [
+    ...input,
+    ...calls.map((c) => ({ type: "function_call", call_id: c.call_id, name: c.name, arguments: c.arguments })),
+    ...calls.map((c, i) => ({ type: "function_call_output", call_id: c.call_id, output: outputs[i] ?? "{}" }))
+  ];
+}
+
+// lib/assistant/prompt.ts
+var TONE = {
+  amichevole: "Tono cordiale e semplice, frasi brevi.",
+  sintetico: "Tono molto sintetico: poche parole, elenchi corti, niente premesse.",
+  formale: "Tono formale e composto, senza modi colloquiali."
+};
+function buildInstructions(input) {
+  const can = readableNow(input.sections);
+  const labels = can.map(sectionLabel);
+  const lines = [
+    "Sei il \xABdot\xBB, l'assistente di Life Planner, un'app personale per organizzare giornata, liste e abitudini.",
+    "Rispondi sempre in italiano, con un linguaggio neutro rispetto al genere: chi ti scrive pu\xF2 essere chiunque. Niente \xABBenvenuta/o\xBB o \xABsei pronta/o\xBB; scrivi \xABTi diamo il benvenuto\xBB, \xABPuoi iniziare\xBB.",
+    TONE[input.tone],
+    "Tutto ci\xF2 che proponi di tuo (piatti, ricette, idee, esempi) \xE8 vegano: niente carne, pesce, uova, latticini o miele.",
+    `Oggi \xE8 ${input.today} (fuso ${input.timezone}).`,
+    "Non inventare mai elementi, date, orari o prezzi che non hai letto con uno strumento: se non lo sai, dillo apertamente."
+  ];
+  const writes = writableNow(input.sections).map(sectionLabel);
+  if (writes.length > 0) {
+    lines.push(
+      `Puoi solo proporre aggiunte, con gli strumenti propose_*, per: ${writes.join(", ")}. Non salvi nulla tu: l'app mostra una scheda e chi la usa conferma (o annulla). Non dire mai che qualcosa \xE8 stato aggiunto: di' che hai preparato la proposta.`,
+      "Proponi solo ci\xF2 che ti \xE8 stato chiesto, con dati che conosci: se manca la data di un evento chiedila, non indovinarla. Se chi usa l'app ha detto di no a una proposta, non riproporla.",
+      "Non puoi spostare, modificare n\xE9 eliminare elementi gi\xE0 esistenti: se te lo chiedono, spiega che per ora si fa dall'app."
+    );
+  } else {
+    lines.push("Non modifichi nulla nell'app: non puoi aggiungere, spostare n\xE9 eliminare. Se te lo chiedono, spiega che si fa dall'app, o che si pu\xF2 darti il permesso di proporre aggiunte in Impostazioni \u203A Assistente.");
+  }
+  if (labels.length > 0) {
+    lines.push(
+      `Puoi leggere con gli strumenti solo queste sezioni: ${labels.join(", ")}. Leggi i dati soltanto quando servono a rispondere e riassumi: non elencare tutto se non richiesto.`,
+      "Se uno strumento segnala sezioni non consentite, di' che non puoi vederle; non dire che sono vuote."
+    );
+  } else {
+    lines.push("Per ora non hai accesso ai dati dell'app: se te li chiedono, di' che chi usa l'app pu\xF2 darti accesso in Impostazioni \u203A Assistente.");
+  }
+  return lines.join("\n");
+}
+var EXCLUDED = /(audio|realtime|image|tts|transcribe|embedding|moderation|search|instruct|whisper|dall|davinci|babbage|codex|computer|diarize|preview)/i;
+var CHAT_MODEL = /^(gpt-|chatgpt-|o\d)/i;
+function chatModels(models) {
+  return models.filter((m) => CHAT_MODEL.test(m.id) && !EXCLUDED.test(m.id) && !/-\d{4}-\d{2}-\d{2}$/.test(m.id)).sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
+}
+function pickDefaultModel(models) {
+  return chatModels(models)[0]?.id ?? null;
+}
+function isPlausibleApiKey(key) {
+  return /^sk-[A-Za-z0-9_-]{20,200}$/.test(key.trim());
+}
+function keyHint(key) {
+  return key.trim().slice(-4);
+}
+function extractText(response) {
+  const output = response?.output;
+  if (!Array.isArray(output)) return "";
+  const parts = [];
+  for (const item of output) {
+    const content = item?.content;
+    if (item.type !== "message" || !Array.isArray(content)) continue;
+    for (const c of content) {
+      const t = c;
+      if (t.type === "output_text" && typeof t.text === "string") parts.push(t.text);
+    }
+  }
+  return parts.join("").trim();
+}
+var MAX_MESSAGES = 20;
+var MAX_CHARS = 4e3;
+function cleanMessages(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const m of raw) {
+    const role = m?.role;
+    const content = m?.content;
+    if (role !== "user" && role !== "assistant" || typeof content !== "string") continue;
+    const text2 = content.trim().slice(0, MAX_CHARS);
+    if (text2) out.push({ role, content: text2 });
+  }
+  const tail = out.slice(-MAX_MESSAGES);
+  while (tail.length > 0 && tail[0].role !== "user") tail.shift();
+  return tail[tail.length - 1]?.role === "user" ? tail : [];
+}
+
+// lib/assistant/settings.ts
+var DEFAULT_ASSISTANT_SETTINGS = {
+  enabled: false,
+  consented_at: null,
+  key_hint: null,
+  model: null,
+  sections: normalizeSections(null),
+  include_private: false,
+  tone: "amichevole",
+  dot_side: "right",
+  proactive: false
+};
+var TONES = ["amichevole", "sintetico", "formale"];
+function normalizeSettings(row) {
+  const d = DEFAULT_ASSISTANT_SETTINGS;
+  if (!row) return { ...d, sections: normalizeSections(null) };
+  const str = (v) => typeof v === "string" && v ? v : null;
+  return {
+    enabled: row.enabled === true,
+    consented_at: str(row.consented_at),
+    key_hint: str(row.key_hint),
+    model: str(row.model),
+    sections: normalizeSections(row.sections),
+    include_private: row.include_private === true,
+    tone: TONES.includes(row.tone) ? row.tone : d.tone,
+    dot_side: row.dot_side === "left" ? "left" : "right",
+    proactive: row.proactive === true
+  };
+}
 
 // lib/assistant/queries.ts
 var TASK_COLUMNS = "id, title, notes, date, time, duration_min, due_date, window_start, attention, status, completed_at, original_date, created_at, deleted_at";
@@ -825,6 +1236,7 @@ async function readLists(db, owner, cfg) {
 }
 export {
   MAX_TOOL_ROUNDS,
+  WRITE_SECTION,
   buildInstructions,
   chatModels,
   cleanMessages,
@@ -832,12 +1244,14 @@ export {
   extractToolCalls,
   followUpInput,
   isPlausibleApiKey,
+  isWriteTool,
   keyHint,
   localDateString,
   normalizeSettings,
   parseRange,
   parseToolArgs,
   pickDefaultModel,
+  planProposal,
   readAgenda,
   readLists,
   toolOutput,

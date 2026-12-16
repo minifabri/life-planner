@@ -3,18 +3,20 @@
 // ciascuno sta in Vault (`assistant:<owner_id>`, funzioni `assistant_*_key`, solo service role) e non arriva
 // mai al client. Verso OpenAI partono i messaggi scritti nel dot e, se il modello li chiede con uno strumento
 // in sola lettura (`get_agenda`, `get_lists`), i dati delle sezioni che la persona ha consentito (incremento 56).
-// Non modifica mai nulla.
+// Non scrive mai nulla: gli strumenti `propose_*` (incremento 57) controllano gli argomenti e restituiscono proposte,
+// che l'app mostra come schede e salva lei, con il suo Annulla, dopo la conferma di chi la usa.
 //
 // Azioni (POST, JSON):
 //   { action: "save_key", key }          → { ok: true, key_hint, model }   (la chiave è provata chiamando OpenAI)
 //   { action: "remove_key" }             → { ok: true }
 //   { action: "models" }                 → { models: { id }[] }
-//   { action: "chat", messages }         → { text }
+//   { action: "chat", messages }         → { text, proposals }
 // Errori: { error: <codice> } con i codici `not_enabled`, `no_key`, `invalid_key`, `rate_limited`, `upstream`.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   MAX_TOOL_ROUNDS,
+  WRITE_SECTION,
   buildInstructions,
   chatModels,
   cleanMessages,
@@ -22,12 +24,14 @@ import {
   extractToolCalls,
   followUpInput,
   isPlausibleApiKey,
+  isWriteTool,
   keyHint,
   localDateString,
   normalizeSettings,
   parseRange,
   parseToolArgs,
   pickDefaultModel,
+  planProposal,
   readAgenda,
   readLists,
   toolOutput,
@@ -143,6 +147,7 @@ async function chat(db: Db, owner: string, rawMessages: unknown): Promise<Respon
   const instructions = buildInstructions({ tone: settings.tone, sections: settings.sections, today, timezone: tz });
   const tools = toolsFor(settings.sections);
 
+  const proposals: unknown[] = [];
   let input: unknown[] = messages.map((m) => ({ role: m.role, content: m.content }));
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     // All'ultimo giro niente strumenti: il modello deve rispondere con ciò che ha.
@@ -158,16 +163,16 @@ async function chat(db: Db, owner: string, rawMessages: unknown): Promise<Respon
     const calls = withTools ? extractToolCalls(body) : [];
     if (calls.length === 0) {
       const text = extractText(body);
-      return text ? json({ text }) : json({ error: "upstream" });
+      return text ? json({ text, proposals }) : json({ error: "upstream" });
     }
-    const outputs = await Promise.all(calls.map((c) => runTool(db, owner, settings, tz, today, c.name, c.arguments)));
+    const outputs = await Promise.all(calls.map((c) => runTool(db, owner, settings, tz, today, proposals, c.name, c.arguments)));
     input = followUpInput(input, calls, outputs);
   }
   return json({ error: "upstream" });
 }
 
 /** Esegue uno strumento in sola lettura; un errore diventa un risultato che il modello può spiegare, mai un'eccezione. */
-async function runTool(db: Db, owner: string, settings: ReturnType<typeof normalizeSettings>, tz: string, today: string, name: string, rawArgs: string): Promise<string> {
+async function runTool(db: Db, owner: string, settings: ReturnType<typeof normalizeSettings>, tz: string, today: string, proposals: unknown[], name: string, rawArgs: string): Promise<string> {
   try {
     if (!toolsFor(settings.sections).some((t: { name: string }) => t.name === name)) return toolOutput({ error: "Strumento non disponibile: non hai accesso a queste sezioni." });
     const args = parseToolArgs(rawArgs);
@@ -177,6 +182,24 @@ async function runTool(db: Db, owner: string, settings: ReturnType<typeof normal
       return toolOutput(await readAgenda(db, owner, tz, today, range.value, settings.sections));
     }
     if (name === "get_lists") return toolOutput(await readLists(db, owner, settings.sections));
+    if (isWriteTool(name)) {
+      // Solo per controllare i doppioni: nessuna scrittura.
+      const [openShopping, wantedWishlist] = await Promise.all([
+        name === "propose_shopping" ? db.from("shopping_items").select("name").eq("owner_id", owner).eq("checked", false).is("deleted_at", null) : null,
+        name === "propose_wishlist" ? db.from("wishlist_items").select("name, brand").eq("owner_id", owner).eq("status", "wanted").is("deleted_at", null) : null,
+      ]);
+      const result = planProposal(name, args, {
+        id: crypto.randomUUID(),
+        mode: settings.sections[WRITE_SECTION[name]].mode,
+        today,
+        tz,
+        openShopping: openShopping?.data ?? [],
+        wantedWishlist: wantedWishlist?.data ?? [],
+      });
+      if (!result.ok) return toolOutput({ error: result.error });
+      if (result.proposal) proposals.push(result.proposal);
+      return toolOutput({ ok: true, messaggio: result.message, nota: "Non è stato salvato nulla: lo fa l'app dopo la conferma." });
+    }
     return toolOutput({ error: "Strumento sconosciuto." });
   } catch {
     return toolOutput({ error: "Non sono riuscito a leggere i dati. Riprova tra poco." });

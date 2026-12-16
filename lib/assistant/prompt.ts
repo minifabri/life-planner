@@ -1,5 +1,5 @@
 import { sectionLabel, type SectionsConfig } from "./sections";
-import { readableNow } from "./tools";
+import { readableNow, writableNow } from "./tools";
 import type { AssistantTone } from "./settings";
 
 const TONE: Record<AssistantTone, string> = {
@@ -18,9 +18,18 @@ export function buildInstructions(input: { tone: AssistantTone; sections: Sectio
     TONE[input.tone],
     "Tutto ciò che proponi di tuo (piatti, ricette, idee, esempi) è vegano: niente carne, pesce, uova, latticini o miele.",
     `Oggi è ${input.today} (fuso ${input.timezone}).`,
-    "Non modifichi nulla nell'app: non puoi aggiungere, spostare né eliminare. Se te lo chiedono, spiega che per ora puoi solo leggere e indica dove farlo nell'app.",
     "Non inventare mai elementi, date, orari o prezzi che non hai letto con uno strumento: se non lo sai, dillo apertamente.",
   ];
+  const writes = writableNow(input.sections).map(sectionLabel);
+  if (writes.length > 0) {
+    lines.push(
+      `Puoi solo proporre aggiunte, con gli strumenti propose_*, per: ${writes.join(", ")}. Non salvi nulla tu: l'app mostra una scheda e chi la usa conferma (o annulla). Non dire mai che qualcosa è stato aggiunto: di' che hai preparato la proposta.`,
+      "Proponi solo ciò che ti è stato chiesto, con dati che conosci: se manca la data di un evento chiedila, non indovinarla. Se chi usa l'app ha detto di no a una proposta, non riproporla.",
+      "Non puoi spostare, modificare né eliminare elementi già esistenti: se te lo chiedono, spiega che per ora si fa dall'app.",
+    );
+  } else {
+    lines.push("Non modifichi nulla nell'app: non puoi aggiungere, spostare né eliminare. Se te lo chiedono, spiega che si fa dall'app, o che si può darti il permesso di proporre aggiunte in Impostazioni › Assistente.");
+  }
   if (labels.length > 0) {
     lines.push(
       `Puoi leggere con gli strumenti solo queste sezioni: ${labels.join(", ")}. Leggi i dati soltanto quando servono a rispondere e riassumi: non elencare tutto se non richiesto.`,

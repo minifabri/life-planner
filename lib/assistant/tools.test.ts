@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { defaultSections, setAccess, setAll } from "./sections";
-import { MAX_TOOL_ROUNDS, extractToolCalls, followUpInput, omittedLabels, parseToolArgs, readableNow, toolOutput, toolsFor, withOmitted } from "./tools";
+import { MAX_TOOL_ROUNDS, extractToolCalls, followUpInput, omittedLabels, parseToolArgs, readableNow, toolOutput, toolsFor, withOmitted, writableNow } from "./tools";
 
 describe("toolsFor", () => {
-  it("di base ci sono agenda e liste", () => {
-    expect(toolsFor(defaultSections()).map((t) => t.name)).toEqual(["get_agenda", "get_lists"]);
+  it("di base ci sono agenda, liste e le quattro proposte", () => {
+    expect(toolsFor(defaultSections()).map((t) => t.name)).toEqual(["get_agenda", "get_lists", "propose_task", "propose_event", "propose_shopping", "propose_wishlist"]);
+  });
+  it("le proposte seguono «Modifica» sezione per sezione", () => {
+    let cfg = setAccess(defaultSections(), "events", { write: false });
+    cfg = setAccess(cfg, "wishlist", { write: false });
+    expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_agenda", "get_lists", "propose_task", "propose_shopping"]);
+    expect(writableNow(cfg)).toEqual(["tasks", "shopping"]);
+    expect(toolsFor(setAll(cfg, false))).toEqual([]);
+  });
+  it("senza «Modifica» ci sono solo le letture", () => {
+    let cfg = defaultSections();
+    for (const id of ["tasks", "events", "shopping", "wishlist"] as const) cfg = setAccess(cfg, id, { write: false });
+    expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_agenda", "get_lists"]);
   });
   it("niente strumenti senza lettura", () => {
     expect(toolsFor(setAll(defaultSections(), false))).toEqual([]);

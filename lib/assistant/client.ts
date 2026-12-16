@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { getSupabase } from "../supabase/client";
 import { normalizeSettings, type AssistantSettings } from "./settings";
 import type { ChatMessage } from "./prompt";
+import { parseProposals, type Proposal } from "./proposals";
 
 /** Errore dell'assistente, con un codice da tradurre con `assistantErrorMessage`. */
 export type AssistantErrorCode = "not_enabled" | "no_key" | "invalid_key" | "no_models" | "rate_limited" | "upstream" | "network";
@@ -58,8 +59,9 @@ export async function listChatModels(): Promise<string[]> {
   return r.models.map((m) => m.id);
 }
 
-export async function sendChat(messages: ChatMessage[]): Promise<string> {
-  return (await call<{ text: string }>({ action: "chat", messages })).text;
+export async function sendChat(messages: ChatMessage[]): Promise<{ text: string; proposals: Proposal[] }> {
+  const r = await call<{ text: string; proposals?: unknown }>({ action: "chat", messages });
+  return { text: r.text, proposals: parseProposals(r.proposals) };
 }
 
 const KEY = ["assistant-settings"] as const;
