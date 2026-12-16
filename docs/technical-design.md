@@ -692,6 +692,14 @@ Il Log sensibile **non** viene salvato in IndexedDB in chiaro: resta online-only
 - **Privacy**: a TMDB arrivano solo il titolo cercato o i numeri dei film, mai dati dell'utente. Le locandine si caricano da `image.tmdb.org` con `referrerPolicy=no-referrer`.
 - **Crediti**: obbligatori per TMDB e, per dove vederlo, JustWatch; stanno in Impostazioni › Film e sotto «Dove vederlo».
 
+### 9.11 Assistente «dot» [RICHIESTO il 16 dicembre 2026, D85; prima versione: incremento 55]
+- **Forma**: un assistente opzionale, con una bolla fissa (`components/assistant/assistant-dot.tsx`, montata in `AppShell`) che si vede solo con consenso, assistente acceso, chiave collegata e modello scelto (`dotAvailable`). Neutra, non viola pieno (riservato all'azione principale). Conversazione in memoria, non salvata.
+- **Accesso al modello**: chiave API OpenAI personale, in Vault (`assistant:<owner_id>`; funzioni `assistant_set_key`, `assistant_get_key`, `assistant_delete_key`, solo service role; tolta anche da `delete_account_secrets`). Non torna mai al client: nella tabella resta solo `key_hint` (ultime quattro cifre). **Accesso con l'abbonamento ChatGPT** («Sign in with ChatGPT»): oggi per le app ospitate è una prova limitata su richiesta (modulo di interesse e client approvato in OpenAI Platform › OAuth apps); il flusso aperto a tutti è solo per app locali (redirect su `127.0.0.1`). Resta [DA VERIFICARE] con OpenAI; se arriva, si aggiunge come secondo modo di collegamento (OAuth con PKCE, scope `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`, Responses API con `store: false` e `stream: true`, nessun tool ospitato).
+- **Tabella `assistant_settings`** (RLS e quattro policy, una riga per persona, migrazione `20261216100000_assistant.sql`): `enabled`, `consented_at`, `key_hint`, `model`, `sections` (per sezione `{ read, write, mode }`), `include_private`, `tone`, `dot_side`, `proactive`. Di base tutto spento; col consenso tutte le sezioni sono accese con conferma, tranne **Medicine e Log** (spente).
+- **Edge Function `assistant-chat`** (senza verifica JWT della piattaforma: l'utente è verificato nel codice con `auth.getUser`). Azioni: `save_key` (prova la chiave con `GET /v1/models`, sceglie il modello più recente adatto, salva in Vault), `remove_key` (toglie la chiave e spegne l'assistente), `models`, `chat` (Responses API, `store: false`; il server ricontrolla consenso, accensione e modello). Errori: `not_enabled`, `no_key`, `invalid_key`, `no_models`, `rate_limited`, `upstream`.
+- **Logica pura** in `lib/assistant/` con test: `sections.ts` (sezioni, permessi, coerenza lettura/modifica), `settings.ts`, `prompt.ts` (istruzioni in italiano neutro e vegano, scelta del modello, ripulitura dei messaggi); impacchettata per la funzione in `assistant.gen.js` (`pnpm build:functions`).
+- **Pannello** `/settings/assistant` (voce in Impostazioni): consenso, interruttore, collegamento e modello, permessi per sezione, tono, posizione, suggerimenti proattivi (ancora senza effetto), revoca del consenso.
+
 ## 10. Export, backup, eliminazione
 
 - **Export** [APPROVATO: dati esportabili] da Impostazioni → Dati: archivio ZIP con un file JSON per tabella, CSV per Spesa, Wishlist, Log e Pasti, `.ics` per gli eventi creati nell'app. Generato da `/api/export` con il token dell'utente.
@@ -1212,6 +1220,13 @@ L'ordine segue l'uso quotidiano: dopo l'incremento 5 l'app sostituisce già prom
 - Fuori da questo incremento: «non mi interessa» che resta tra le sessioni (per ora «Altre idee» fa scorrere le pagine, fino a 5), nota (voto e «cosa è piaciuto»: incrementi 51 e 52), serie TV, «dove vederlo» sulle carte dei film nuovi (si vede nella scheda dopo l'aggiunta).
 - Criteri: lint, typecheck, test e build; dal telefono, dopo aver ripubblicato la funzione: apri Film › «Suggeriscimi un film»; scegli «Voglia di ridere» e controlla che compaiano commedie con il motivo; aggiungi «Fino a 90 min» ed «Epoca: Classici»; accendi «In streaming in Italia»; tocca «Altre idee»; aggiungi un film e usa Annulla; con tre film visti compare «In base ai miei gusti» e il motivo «Simile a …»; senza rete resta «Dalla tua lista».
 
+**Incremento 55 — Assistente «dot», prima versione** *(16 dicembre 2026, su richiesta di Bibi, D85)*
+- Migrazione `20261216100000_assistant.sql` applicata; advisor di sicurezza senza avvisi nuovi. Edge Function `assistant-chat` pubblicata senza verifica JWT. Sezione 9.11.
+- Impostazioni › Assistente: consenso, interruttore, chiave API e modello, permessi per sezione (lettura, modifica, modo), tono, posizione del dot, revoca.
+- Il dot (bolla in basso) conversa; non vede ancora i dati dell'app.
+- Criteri: lint, typecheck, test e build; da iPhone e desktop: dai il consenso, collega una chiave, scrivi al dot, spegni l'assistente e verifica che la bolla sparisca, revoca il consenso e verifica che la chiave sia tolta.
+- Fuori da questo incremento: lettura e modifica dei dati con conferma e Annulla (incremento successivo), suggerimenti proattivi, Pasti, Film e Guardaroba, accesso con l'abbonamento ChatGPT (serve l'approvazione di OpenAI).
+
 ## 14. Decisioni approvate
 
 Tutte le proposte delle sezioni precedenti contrassegnate come [PROPOSTA] e riassunte qui sono state approvate. Restano [DA VERIFICARE] solo i fatti da confermare con gli spike S1–S4.
@@ -1232,6 +1247,7 @@ Tutte le proposte delle sezioni precedenti contrassegnate come [PROPOSTA] e rias
 | T12 | Salute di Apple (7c): Comando rapido → Edge Function con token personale (sezione 9.8) | [Lato app realizzato; Comando rapido DA VERIFICARE con lo spike] |
 | T13 | Guardaroba: foto in Supabase Storage (bucket privato, URL firmati, compressione nel browser); capi dell'outfit come elenco di id; storico degli utilizzi in una tabella propria | [APPROVATO l'11 ottobre 2026] |
 | T14 | ChatGPT (D75): GPT personalizzato con Azioni → Edge Function `chatgpt-actions` con token personale (sezione 9.9) | [Lato app realizzato; GPT DA VERIFICARE con la prova da ChatGPT] |
+| T15 | Assistente «dot» (D85): bolla in-app con chiave API OpenAI personale in Vault → Edge Function `assistant-chat` (sezione 9.11) | [Realizzato; accesso con l'abbonamento ChatGPT DA VERIFICARE con OpenAI] |
 
 ## 15. Ambiente (risposte del 9 ottobre 2026)
 - **Supabase**: l'account ha due progetti attivi (`ima-yoga`, `game-night`) e uno in pausa (`playlist-builder`), quindi il limite Free è raggiunto. Decisione: **mettere in pausa `game-night`** all'inizio dell'incremento 0, subito prima di creare il progetto del planner (regione consigliata: `eu-central-1`, come gli altri).

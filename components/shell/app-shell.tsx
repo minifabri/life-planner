@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistantDot } from "@/components/assistant/assistant-dot";
 import { LaundryDoneHost } from "@/components/wardrobe/laundry-done-sheet";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -148,6 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
         <LaundryDoneHost />
+        <AssistantDot />
 
         {/* Bottom navigation mobile */}
         <nav

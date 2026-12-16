@@ -70,6 +70,7 @@ export default function SettingsPage() {
       <ImayogaSection />
       <WorkoutsSection />
       <HealthSection />
+      <AssistantSection />
       <ChatgptSection />
       <TemplatesSection />
       <DataSection />
@@ -896,6 +897,22 @@ function HealthSection() {
       </div>
       {linked && !token ? <p className="text-xs leading-relaxed text-text-3">Un nuovo token toglie validità a quello in uso nel Comando rapido.</p> : null}
       <Status text={status?.text ?? null} tone={status?.tone} />
+    </Section>
+  );
+}
+
+/* ---------------- Assistente ---------------- */
+function AssistantSection() {
+  return (
+    <Section title="Assistente" note="Il dot: un assistente sempre a portata di mano, in basso. Scegli tu cosa può leggere e modificare, sezione per sezione.">
+      <div>
+        <Link
+          href="/settings/assistant"
+          className="inline-flex min-h-11 items-center rounded-xl border border-line-2 px-4 text-sm text-text transition-colors hover:bg-surface-2"
+        >
+          Impostazioni dell&apos;assistente
+        </Link>
+      </div>
     </Section>
   );
 }
