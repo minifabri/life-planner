@@ -3,20 +3,31 @@ import { defaultSections, setAccess, setAll } from "./sections";
 import { MAX_TOOL_ROUNDS, extractToolCalls, followUpInput, omittedLabels, parseToolArgs, readableNow, toolOutput, toolsFor, withOmitted, writableNow } from "./tools";
 
 describe("toolsFor", () => {
-  it("di base ci sono agenda, liste e le quattro proposte", () => {
-    expect(toolsFor(defaultSections()).map((t) => t.name)).toEqual(["get_agenda", "get_lists", "propose_task", "propose_event", "propose_shopping", "propose_wishlist"]);
+  it("di base ci sono tutte le letture e tutte le proposte", () => {
+    expect(toolsFor(defaultSections()).map((t) => t.name)).toEqual([
+      "get_agenda", "get_lists", "get_meals", "get_movies", "get_wardrobe",
+      "propose_task", "propose_event", "propose_shopping", "propose_wishlist", "propose_meal", "propose_movie", "propose_outfit",
+    ]);
+  });
+  it("Pasti, Film e Guardaroba seguono i loro permessi", () => {
+    let cfg = setAll(defaultSections(), false);
+    cfg = setAccess(cfg, "meals", { read: true, write: true });
+    cfg = setAccess(cfg, "movies", { read: true });
+    expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_meals", "get_movies", "propose_meal"]);
+    expect(writableNow(cfg)).toEqual(["meals"]);
   });
   it("le proposte seguono «Modifica» sezione per sezione", () => {
     let cfg = setAccess(defaultSections(), "events", { write: false });
     cfg = setAccess(cfg, "wishlist", { write: false });
+    for (const id of ["meals", "movies", "wardrobe"] as const) cfg = setAccess(cfg, id, { read: false });
     expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_agenda", "get_lists", "propose_task", "propose_shopping"]);
     expect(writableNow(cfg)).toEqual(["tasks", "shopping"]);
     expect(toolsFor(setAll(cfg, false))).toEqual([]);
   });
   it("senza «Modifica» ci sono solo le letture", () => {
     let cfg = defaultSections();
-    for (const id of ["tasks", "events", "shopping", "wishlist"] as const) cfg = setAccess(cfg, id, { write: false });
-    expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_agenda", "get_lists"]);
+    for (const id of ["tasks", "events", "shopping", "wishlist", "meals", "movies", "wardrobe"] as const) cfg = setAccess(cfg, id, { write: false });
+    expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_agenda", "get_lists", "get_meals", "get_movies", "get_wardrobe"]);
   });
   it("niente strumenti senza lettura", () => {
     expect(toolsFor(setAll(defaultSections(), false))).toEqual([]);
@@ -28,9 +39,9 @@ describe("toolsFor", () => {
     cfg = setAccess(setAll(defaultSections(), false), "wishlist", { read: true });
     expect(toolsFor(cfg).map((t) => t.name)).toEqual(["get_lists"]);
   });
-  it("Medicine, Log, Pasti, Film e Guardaroba non danno strumenti", () => {
+  it("Medicine e Log non danno strumenti", () => {
     let cfg = setAll(defaultSections(), false);
-    for (const id of ["medicines", "log", "meals", "movies", "wardrobe"] as const) cfg = setAccess(cfg, id, { read: true });
+    for (const id of ["medicines", "log"] as const) cfg = setAccess(cfg, id, { read: true, write: true });
     expect(toolsFor(cfg)).toEqual([]);
     expect(readableNow(cfg)).toEqual([]);
   });

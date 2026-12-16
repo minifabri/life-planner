@@ -2,6 +2,9 @@
 // argomenti con gli stessi parser di D75 e restituisce una proposta; è l'app a salvarla, con le sue funzioni di scrittura
 // e il suo Annulla, dopo la conferma di chi la usa (oppure subito, se per quella sezione ha scelto «Subito, con Annulla»).
 import {
+  isLocalDate,
+  plausible,
+  text,
   addedMessage,
   eventMessage,
   parseEventInput,
@@ -16,9 +19,18 @@ import {
 } from "../chatgpt/actions";
 import type { WriteMode } from "./sections";
 
-export type ProposalKind = "task" | "event" | "shopping" | "wishlist";
+export type ProposalKind = "task" | "event" | "shopping" | "wishlist" | "meal" | "movie" | "outfit";
 
-type Rows = { kind: "task"; rows: [TaskRow] } | { kind: "event"; rows: [EventRowInput] } | { kind: "shopping"; rows: ShoppingRowInput[] } | { kind: "wishlist"; rows: WishlistRowInput[] };
+export const MEAL_SLOTS = ["breakfast", "lunch", "snack", "dinner"] as const;
+export type ProposalMealSlot = (typeof MEAL_SLOTS)[number];
+export const MEAL_SLOT_LABEL: Record<ProposalMealSlot, string> = { breakfast: "colazione", lunch: "pranzo", snack: "merenda", dinner: "cena" };
+
+export type MealRowInput = { name: string; date: string; slot: ProposalMealSlot; prep_mode: "ready" | "to_prep" };
+export type MovieRowInput = { title: string; year: number | null };
+/** `title` serve alla scheda; `item_ids` sono capi del Guardaroba già controllati dal server. */
+export type OutfitRowInput = { title: string; date: string; label: string | null; item_ids: string[] };
+
+type Rows = { kind: "task"; rows: [TaskRow] } | { kind: "event"; rows: [EventRowInput] } | { kind: "shopping"; rows: ShoppingRowInput[] } | { kind: "wishlist"; rows: WishlistRowInput[] } | { kind: "meal"; rows: [MealRowInput] } | { kind: "movie"; rows: [MovieRowInput] } | { kind: "outfit"; rows: [OutfitRowInput] };
 
 export type Proposal = Rows & {
   id: string;
@@ -37,6 +49,10 @@ export type ProposalContext = {
   /** Articoli già in Spesa (da comprare) e prodotti già desiderati: per non duplicarli. */
   openShopping: { name: string }[];
   wantedWishlist: { name: string; brand: string | null }[];
+  /** Pasti già pianificati, film già in lista e capi del Guardaroba (non eliminati): per i controlli dei pasti, dei film e degli outfit. */
+  existingMeals?: { date: string; slot: string }[];
+  existingMovies?: { title: string; year: number | null }[];
+  wardrobe?: { id: string; name: string | null; category: string }[];
 };
 
 export type ProposalResult = { ok: true; proposal: Proposal | null; message: string } | { ok: false; error: string };
@@ -46,6 +62,9 @@ export const WRITE_TOOLS = {
   propose_event: "event",
   propose_shopping: "shopping",
   propose_wishlist: "wishlist",
+  propose_meal: "meal",
+  propose_movie: "movie",
+  propose_outfit: "outfit",
 } as const satisfies Record<string, ProposalKind>;
 export type WriteToolName = keyof typeof WRITE_TOOLS;
 
@@ -56,7 +75,44 @@ export function isWriteTool(name: string): name is WriteToolName {
 /** Controlla gli argomenti di uno strumento di scrittura e ne fa una proposta. Senza nulla da aggiungere, `proposal` è null. */
 export function planProposal(tool: WriteToolName, args: unknown, ctx: ProposalContext): ProposalResult {
   const base = { id: ctx.id, mode: ctx.mode };
+  const body = (args && typeof args === "object" && !Array.isArray(args) ? args : {}) as Record<string, unknown>;
   switch (WRITE_TOOLS[tool]) {
+    case "meal": {
+      const name = text(body.name, 200);
+      if (!name) return bad("Manca il nome del piatto.");
+      if (!isLocalDate(body.date)) return bad("Serve la data del pasto, nel formato AAAA-MM-GG.");
+      if (!plausible(body.date, ctx.today) || body.date < ctx.today) return bad(`La data ${body.date} non va bene: i pasti si pianificano da oggi (${ctx.today}) in avanti.`);
+      const slot = MEAL_SLOTS.find((s) => s === body.slot);
+      if (!slot) return bad("Il momento deve essere breakfast, lunch, snack o dinner.");
+      const taken = ctx.existingMeals?.find((m) => m.date === body.date && m.slot === slot);
+      if (taken) return bad(`Per ${MEAL_SLOT_LABEL[slot]} del ${body.date} c'è già un pasto: non si sovrascrive.`);
+      const prep_mode = body.prep_mode === "to_prep" ? "to_prep" : "ready";
+      const summary = `Aggiungo ai Pasti, ${MEAL_SLOT_LABEL[slot]} del ${body.date}: ${name}${prep_mode === "to_prep" ? " (da preparare)" : ""}.`;
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "meal", rows: [{ name, date: body.date, slot, prep_mode }], summary, already: [] } };
+    }
+    case "movie": {
+      const title = text(body.title, 200);
+      if (!title) return bad("Manca il titolo del film.");
+      const year = Number.isInteger(body.year) && (body.year as number) >= 1870 && (body.year as number) <= 2200 ? (body.year as number) : null;
+      const norm = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const dup = ctx.existingMovies?.some((m) => norm(m.title) === norm(title) && (m.year === null || year === null || m.year === year));
+      if (dup) return { ok: true, proposal: null, message: `«${title}» è già nei Film: non si aggiunge di nuovo.` };
+      const summary = `Aggiungo ai Film da vedere: «${title}»${year ? ` (${year})` : ""}.`;
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "movie", rows: [{ title, year }], summary, already: [] } };
+    }
+    case "outfit": {
+      if (!isLocalDate(body.date)) return bad("Serve la data, nel formato AAAA-MM-GG.");
+      if (!plausible(body.date, ctx.today) || body.date < ctx.today) return bad(`La data ${body.date} non va bene: gli outfit si pianificano da oggi (${ctx.today}) in avanti.`);
+      const ids = Array.isArray(body.item_ids) ? [...new Set(body.item_ids.filter((i): i is string => typeof i === "string"))] : [];
+      if (ids.length === 0 || ids.length > 12) return bad("Servono da 1 a 12 capi, con gli id letti da get_wardrobe.");
+      const known = new Map((ctx.wardrobe ?? []).map((w) => [w.id, w]));
+      const missing = ids.filter((i) => !known.has(i));
+      if (missing.length > 0) return bad("Alcuni id non sono capi del Guardaroba: usa solo gli id letti da get_wardrobe.");
+      const label = text(body.label, 120);
+      const names = ids.map((i) => known.get(i)?.name || known.get(i)?.category || "capo");
+      const summary = `Pianifico per il ${body.date}${label ? ` («${label}»)` : ""} l'outfit: ${join(names)}.`;
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "outfit", rows: [{ title: label ?? "Outfit", date: body.date, label, item_ids: ids }], summary, already: [] } };
+    }
     case "task": {
       const r = parseTaskInput(args, ctx.today);
       if (!r.ok) return r;
@@ -91,6 +147,10 @@ export function planProposal(tool: WriteToolName, args: unknown, ctx: ProposalCo
   }
 }
 
+function bad(error: string): { ok: false; error: string } {
+  return { ok: false, error };
+}
+
 function lower(s: string): string {
   return s.charAt(0).toLowerCase() + s.slice(1);
 }
@@ -103,7 +163,7 @@ function join(list: string[]): string {
 /** Sistema le proposte in arrivo dal server: scarta ciò che non ha la forma attesa. */
 export function parseProposals(raw: unknown): Proposal[] {
   if (!Array.isArray(raw)) return [];
-  const kinds: ProposalKind[] = ["task", "event", "shopping", "wishlist"];
+  const kinds: ProposalKind[] = ["task", "event", "shopping", "wishlist", "meal", "movie", "outfit"];
   const out: Proposal[] = [];
   for (const p of raw) {
     const o = p as Partial<Proposal> | null;

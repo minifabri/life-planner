@@ -90,3 +90,40 @@ describe("outcomeNote", () => {
     expect(outcomeNote("S.", "undone")).toContain("annullato");
   });
 });
+
+describe("planProposal: pasti, film, outfit", () => {
+  const more: ProposalContext = {
+    ...ctx,
+    existingMeals: [{ date: "2026-12-17", slot: "dinner" }],
+    existingMovies: [{ title: "Il tempo delle mele", year: 1980 }],
+    wardrobe: [
+      { id: "a", name: "Maglione blu", category: "top" },
+      { id: "b", name: null, category: "shoes" },
+    ],
+  };
+  it("propone un pasto vegano da oggi in avanti", () => {
+    const r = planProposal("propose_meal", { name: "Pasta con ceci", date: "2026-12-18", slot: "dinner", prep_mode: "to_prep" }, more);
+    if (!r.ok || !r.proposal) throw new Error("atteso ok");
+    expect(r.proposal.kind).toBe("meal");
+    expect(r.proposal.summary).toBe("Aggiungo ai Pasti, cena del 2026-12-18: Pasta con ceci (da preparare).");
+  });
+  it("rifiuta un momento occupato, una data passata e un momento sbagliato", () => {
+    expect(planProposal("propose_meal", { name: "Zuppa", date: "2026-12-17", slot: "dinner" }, more).ok).toBe(false);
+    expect(planProposal("propose_meal", { name: "Zuppa", date: "2026-12-10", slot: "lunch" }, more).ok).toBe(false);
+    expect(planProposal("propose_meal", { name: "Zuppa", date: "2026-12-18", slot: "extra" }, more).ok).toBe(false);
+  });
+  it("un film già in lista non si propone di nuovo", () => {
+    const dup = planProposal("propose_movie", { title: "Il Tempo delle Mele", year: 1980 }, more);
+    expect(dup.ok && dup.proposal).toBeNull();
+    const r = planProposal("propose_movie", { title: "Perfect Days", year: 2023 }, more);
+    if (!r.ok || !r.proposal) throw new Error("atteso ok");
+    expect(r.proposal.summary).toBe("Aggiungo ai Film da vedere: «Perfect Days» (2023).");
+  });
+  it("un outfit usa solo capi del Guardaroba", () => {
+    const r = planProposal("propose_outfit", { date: "2026-12-20", item_ids: ["a", "b"], label: "Cena fuori" }, more);
+    if (!r.ok || !r.proposal) throw new Error("atteso ok");
+    expect(r.proposal.summary).toContain("Maglione blu e shoes");
+    expect(planProposal("propose_outfit", { date: "2026-12-20", item_ids: ["zzz"] }, more).ok).toBe(false);
+    expect(planProposal("propose_outfit", { date: "2026-12-20", item_ids: [] }, more).ok).toBe(false);
+  });
+});

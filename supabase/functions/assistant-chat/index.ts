@@ -2,7 +2,7 @@
 // Autenticazione: il token dell'utente, verificato qui nel codice (come `tmdb`). La chiave API di OpenAI di
 // ciascuno sta in Vault (`assistant:<owner_id>`, funzioni `assistant_*_key`, solo service role) e non arriva
 // mai al client. Verso OpenAI partono i messaggi scritti nel dot e, se il modello li chiede con uno strumento
-// in sola lettura (`get_agenda`, `get_lists`), i dati delle sezioni che la persona ha consentito (incremento 56).
+// in sola lettura (`get_agenda`, `get_lists`, `get_meals`, `get_movies`, `get_wardrobe`), i dati delle sezioni che la persona ha consentito (incremento 56).
 // Non scrive mai nulla: gli strumenti `propose_*` (incremento 57) controllano gli argomenti e restituiscono proposte,
 // che l'app mostra come schede e salva lei, con il suo Annulla, dopo la conferma di chi la usa.
 //
@@ -34,6 +34,10 @@ import {
   planProposal,
   readAgenda,
   readLists,
+  readMeals,
+  readMovies,
+  readProposalContext,
+  readWardrobe,
   toolOutput,
   toolsFor,
 } from "./assistant.gen.js";
@@ -182,8 +186,17 @@ async function runTool(db: Db, owner: string, settings: ReturnType<typeof normal
       return toolOutput(await readAgenda(db, owner, tz, today, range.value, settings.sections));
     }
     if (name === "get_lists") return toolOutput(await readLists(db, owner, settings.sections));
+    if (name === "get_meals") {
+      const range = parseRange({ from: typeof args.from === "string" ? args.from : null, to: typeof args.to === "string" ? args.to : null }, today);
+      if (!range.ok) return toolOutput({ error: range.error });
+      if ((Date.parse(range.value.to) - Date.parse(range.value.from)) / 864e5 + 1 > 14) return toolOutput({ error: "Al massimo 14 giorni per richiesta." });
+      return toolOutput(await readMeals(db, owner, range.value));
+    }
+    if (name === "get_movies") return toolOutput(await readMovies(db, owner));
+    if (name === "get_wardrobe") return toolOutput(await readWardrobe(db, owner, today));
     if (isWriteTool(name)) {
       // Solo per controllare i doppioni: nessuna scrittura.
+      const extra = await readProposalContext(db, owner, name, today);
       const [openShopping, wantedWishlist] = await Promise.all([
         name === "propose_shopping" ? db.from("shopping_items").select("name").eq("owner_id", owner).eq("checked", false).is("deleted_at", null) : null,
         name === "propose_wishlist" ? db.from("wishlist_items").select("name, brand").eq("owner_id", owner).eq("status", "wanted").is("deleted_at", null) : null,
@@ -195,6 +208,7 @@ async function runTool(db: Db, owner: string, settings: ReturnType<typeof normal
         tz,
         openShopping: openShopping?.data ?? [],
         wantedWishlist: wantedWishlist?.data ?? [],
+        ...extra,
       });
       if (!result.ok) return toolOutput({ error: result.error });
       if (result.proposal) proposals.push(result.proposal);

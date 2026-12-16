@@ -3,7 +3,7 @@
 import { WRITE_TOOLS, type WriteToolName } from "./proposals";
 import { sectionLabel, type AssistantSectionId, type SectionsConfig } from "./sections";
 
-export type ToolName = "get_agenda" | "get_lists" | WriteToolName;
+export type ToolName = "get_agenda" | "get_lists" | "get_meals" | "get_movies" | "get_wardrobe" | WriteToolName;
 
 export type ToolDef = {
   type: "function";
@@ -12,8 +12,8 @@ export type ToolDef = {
   parameters: Record<string, unknown>;
 };
 
-/** Le quattro sezioni di cui il dot sa già leggere i dati. */
-export const READABLE_NOW = ["tasks", "events", "shopping", "wishlist"] as const satisfies readonly AssistantSectionId[];
+/** Le sezioni di cui il dot sa già leggere i dati. */
+export const READABLE_NOW = ["tasks", "events", "shopping", "wishlist", "meals", "movies", "wardrobe"] as const satisfies readonly AssistantSectionId[];
 export type ReadableId = (typeof READABLE_NOW)[number];
 
 export function readableNow(cfg: SectionsConfig): ReadableId[] {
@@ -21,7 +21,7 @@ export function readableNow(cfg: SectionsConfig): ReadableId[] {
 }
 
 /** Sezione che un permesso di modifica sblocca per ogni strumento di scrittura. */
-export const WRITE_SECTION = { propose_task: "tasks", propose_event: "events", propose_shopping: "shopping", propose_wishlist: "wishlist" } as const satisfies Record<WriteToolName, ReadableId>;
+export const WRITE_SECTION = { propose_task: "tasks", propose_event: "events", propose_shopping: "shopping", propose_wishlist: "wishlist", propose_meal: "meals", propose_movie: "movies", propose_outfit: "wardrobe" } as const satisfies Record<WriteToolName, ReadableId>;
 
 export function writableNow(cfg: SectionsConfig): ReadableId[] {
   return READABLE_NOW.filter((id) => cfg[id].write);
@@ -66,6 +66,39 @@ const WRITE_DEFS: Record<WriteToolName, ToolDef> = {
       type: "object",
       properties: { items: { type: "array", items: { type: "string", description: "Per esempio «2 latte di avena»." }, minItems: 1, maxItems: 50 } },
       required: ["items"],
+      additionalProperties: false,
+    },
+  },
+  propose_meal: {
+    type: "function",
+    name: "propose_meal",
+    description: PROPOSE + "Un pasto nel planner dei Pasti, da oggi in avanti. Sempre vegano: niente carne, pesce, uova, latticini o miele. Un momento già occupato non si sovrascrive.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Il piatto." }, date: DATE, slot: { type: "string", enum: ["breakfast", "lunch", "snack", "dinner"] }, prep_mode: { type: "string", enum: ["ready", "to_prep"], description: "ready (pronto) o to_prep (da preparare, con promemoria). Di base ready." } },
+      required: ["name", "date", "slot"],
+      additionalProperties: false,
+    },
+  },
+  propose_movie: {
+    type: "function",
+    name: "propose_movie",
+    description: PROPOSE + "Un film da aggiungere ai Film da vedere. Usa titolo e anno veri: se non sei sicuro del film, chiedi.",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, year: { type: "integer" } },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  propose_outfit: {
+    type: "function",
+    name: "propose_outfit",
+    description: PROPOSE + "Un outfit pianificato per un giorno, fatto solo con capi del Guardaroba: gli id si leggono con get_wardrobe, mai inventati.",
+    parameters: {
+      type: "object",
+      properties: { date: DATE, item_ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 12 }, label: { type: "string", description: "Occasione, per esempio «Cena fuori»." } },
+      required: ["date", "item_ids"],
       additionalProperties: false,
     },
   },
@@ -116,6 +149,30 @@ export function toolsFor(cfg: SectionsConfig): ToolDef[] {
       type: "function",
       name: "get_lists",
       description: "Legge la Spesa (articoli ancora da comprare) e la Wishlist (prodotti desiderati, dal più al meno voluto).",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    });
+  }
+  if (can.has("meals")) {
+    tools.push({
+      type: "function",
+      name: "get_meals",
+      description: "Legge i pasti pianificati (momento, piatto, se pronto o da preparare, se già preparato). Di base da oggi per 7 giorni, al massimo 14.",
+      parameters: { type: "object", properties: { from: { ...DATE, description: "Primo giorno (di base oggi)." }, to: { ...DATE, description: "Ultimo giorno (di base 6 giorni dopo from)." } }, additionalProperties: false },
+    });
+  }
+  if (can.has("movies")) {
+    tools.push({
+      type: "function",
+      name: "get_movies",
+      description: "Legge i Film: quelli da vedere e gli ultimi visti, con voto e cosa è piaciuto.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    });
+  }
+  if (can.has("wardrobe")) {
+    tools.push({
+      type: "function",
+      name: "get_wardrobe",
+      description: "Legge il Guardaroba in testo (nessuna foto): capi con id, categoria, colori, stagioni, stato, e gli outfit salvati e pianificati. Gli id servono per propose_outfit.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     });
   }

@@ -879,18 +879,60 @@ function eventMessage(event, date, startTime) {
 }
 
 // lib/assistant/proposals.ts
+var MEAL_SLOTS = ["breakfast", "lunch", "snack", "dinner"];
+var MEAL_SLOT_LABEL = { breakfast: "colazione", lunch: "pranzo", snack: "merenda", dinner: "cena" };
 var WRITE_TOOLS = {
   propose_task: "task",
   propose_event: "event",
   propose_shopping: "shopping",
-  propose_wishlist: "wishlist"
+  propose_wishlist: "wishlist",
+  propose_meal: "meal",
+  propose_movie: "movie",
+  propose_outfit: "outfit"
 };
 function isWriteTool(name) {
   return Object.prototype.hasOwnProperty.call(WRITE_TOOLS, name);
 }
 function planProposal(tool, args, ctx) {
   const base = { id: ctx.id, mode: ctx.mode };
+  const body = args && typeof args === "object" && !Array.isArray(args) ? args : {};
   switch (WRITE_TOOLS[tool]) {
+    case "meal": {
+      const name = text(body.name, 200);
+      if (!name) return bad("Manca il nome del piatto.");
+      if (!isLocalDate(body.date)) return bad("Serve la data del pasto, nel formato AAAA-MM-GG.");
+      if (!plausible(body.date, ctx.today) || body.date < ctx.today) return bad(`La data ${body.date} non va bene: i pasti si pianificano da oggi (${ctx.today}) in avanti.`);
+      const slot = MEAL_SLOTS.find((s) => s === body.slot);
+      if (!slot) return bad("Il momento deve essere breakfast, lunch, snack o dinner.");
+      const taken = ctx.existingMeals?.find((m) => m.date === body.date && m.slot === slot);
+      if (taken) return bad(`Per ${MEAL_SLOT_LABEL[slot]} del ${body.date} c'\xE8 gi\xE0 un pasto: non si sovrascrive.`);
+      const prep_mode = body.prep_mode === "to_prep" ? "to_prep" : "ready";
+      const summary = `Aggiungo ai Pasti, ${MEAL_SLOT_LABEL[slot]} del ${body.date}: ${name}${prep_mode === "to_prep" ? " (da preparare)" : ""}.`;
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "meal", rows: [{ name, date: body.date, slot, prep_mode }], summary, already: [] } };
+    }
+    case "movie": {
+      const title = text(body.title, 200);
+      if (!title) return bad("Manca il titolo del film.");
+      const year = Number.isInteger(body.year) && body.year >= 1870 && body.year <= 2200 ? body.year : null;
+      const norm = (v) => v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const dup = ctx.existingMovies?.some((m) => norm(m.title) === norm(title) && (m.year === null || year === null || m.year === year));
+      if (dup) return { ok: true, proposal: null, message: `\xAB${title}\xBB \xE8 gi\xE0 nei Film: non si aggiunge di nuovo.` };
+      const summary = `Aggiungo ai Film da vedere: \xAB${title}\xBB${year ? ` (${year})` : ""}.`;
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "movie", rows: [{ title, year }], summary, already: [] } };
+    }
+    case "outfit": {
+      if (!isLocalDate(body.date)) return bad("Serve la data, nel formato AAAA-MM-GG.");
+      if (!plausible(body.date, ctx.today) || body.date < ctx.today) return bad(`La data ${body.date} non va bene: gli outfit si pianificano da oggi (${ctx.today}) in avanti.`);
+      const ids = Array.isArray(body.item_ids) ? [...new Set(body.item_ids.filter((i) => typeof i === "string"))] : [];
+      if (ids.length === 0 || ids.length > 12) return bad("Servono da 1 a 12 capi, con gli id letti da get_wardrobe.");
+      const known = new Map((ctx.wardrobe ?? []).map((w) => [w.id, w]));
+      const missing = ids.filter((i) => !known.has(i));
+      if (missing.length > 0) return bad("Alcuni id non sono capi del Guardaroba: usa solo gli id letti da get_wardrobe.");
+      const label = text(body.label, 120);
+      const names2 = ids.map((i) => known.get(i)?.name || known.get(i)?.category || "capo");
+      const summary = `Pianifico per il ${body.date}${label ? ` (\xAB${label}\xBB)` : ""} l'outfit: ${join(names2)}.`;
+      return { ok: true, message: `Proposta pronta: ${summary}`, proposal: { ...base, kind: "outfit", rows: [{ title: label ?? "Outfit", date: body.date, label, item_ids: ids }], summary, already: [] } };
+    }
     case "task": {
       const r = parseTaskInput(args, ctx.today);
       if (!r.ok) return r;
@@ -924,6 +966,9 @@ function planProposal(tool, args, ctx) {
     }
   }
 }
+function bad(error) {
+  return { ok: false, error };
+}
 function lower(s) {
   return s.charAt(0).toLowerCase() + s.slice(1);
 }
@@ -933,11 +978,11 @@ function join(list) {
 }
 
 // lib/assistant/tools.ts
-var READABLE_NOW = ["tasks", "events", "shopping", "wishlist"];
+var READABLE_NOW = ["tasks", "events", "shopping", "wishlist", "meals", "movies", "wardrobe"];
 function readableNow(cfg) {
   return READABLE_NOW.filter((id) => cfg[id].read);
 }
-var WRITE_SECTION = { propose_task: "tasks", propose_event: "events", propose_shopping: "shopping", propose_wishlist: "wishlist" };
+var WRITE_SECTION = { propose_task: "tasks", propose_event: "events", propose_shopping: "shopping", propose_wishlist: "wishlist", propose_meal: "meals", propose_movie: "movies", propose_outfit: "wardrobe" };
 function writableNow(cfg) {
   return READABLE_NOW.filter((id) => cfg[id].write);
 }
@@ -978,6 +1023,39 @@ var WRITE_DEFS = {
       type: "object",
       properties: { items: { type: "array", items: { type: "string", description: "Per esempio \xAB2 latte di avena\xBB." }, minItems: 1, maxItems: 50 } },
       required: ["items"],
+      additionalProperties: false
+    }
+  },
+  propose_meal: {
+    type: "function",
+    name: "propose_meal",
+    description: PROPOSE + "Un pasto nel planner dei Pasti, da oggi in avanti. Sempre vegano: niente carne, pesce, uova, latticini o miele. Un momento gi\xE0 occupato non si sovrascrive.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Il piatto." }, date: DATE, slot: { type: "string", enum: ["breakfast", "lunch", "snack", "dinner"] }, prep_mode: { type: "string", enum: ["ready", "to_prep"], description: "ready (pronto) o to_prep (da preparare, con promemoria). Di base ready." } },
+      required: ["name", "date", "slot"],
+      additionalProperties: false
+    }
+  },
+  propose_movie: {
+    type: "function",
+    name: "propose_movie",
+    description: PROPOSE + "Un film da aggiungere ai Film da vedere. Usa titolo e anno veri: se non sei sicuro del film, chiedi.",
+    parameters: {
+      type: "object",
+      properties: { title: { type: "string" }, year: { type: "integer" } },
+      required: ["title"],
+      additionalProperties: false
+    }
+  },
+  propose_outfit: {
+    type: "function",
+    name: "propose_outfit",
+    description: PROPOSE + "Un outfit pianificato per un giorno, fatto solo con capi del Guardaroba: gli id si leggono con get_wardrobe, mai inventati.",
+    parameters: {
+      type: "object",
+      properties: { date: DATE, item_ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 12 }, label: { type: "string", description: "Occasione, per esempio \xABCena fuori\xBB." } },
+      required: ["date", "item_ids"],
       additionalProperties: false
     }
   },
@@ -1025,6 +1103,30 @@ function toolsFor(cfg) {
       type: "function",
       name: "get_lists",
       description: "Legge la Spesa (articoli ancora da comprare) e la Wishlist (prodotti desiderati, dal pi\xF9 al meno voluto).",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    });
+  }
+  if (can.has("meals")) {
+    tools.push({
+      type: "function",
+      name: "get_meals",
+      description: "Legge i pasti pianificati (momento, piatto, se pronto o da preparare, se gi\xE0 preparato). Di base da oggi per 7 giorni, al massimo 14.",
+      parameters: { type: "object", properties: { from: { ...DATE, description: "Primo giorno (di base oggi)." }, to: { ...DATE, description: "Ultimo giorno (di base 6 giorni dopo from)." } }, additionalProperties: false }
+    });
+  }
+  if (can.has("movies")) {
+    tools.push({
+      type: "function",
+      name: "get_movies",
+      description: "Legge i Film: quelli da vedere e gli ultimi visti, con voto e cosa \xE8 piaciuto.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    });
+  }
+  if (can.has("wardrobe")) {
+    tools.push({
+      type: "function",
+      name: "get_wardrobe",
+      description: "Legge il Guardaroba in testo (nessuna foto): capi con id, categoria, colori, stagioni, stato, e gli outfit salvati e pianificati. Gli id servono per propose_outfit.",
       parameters: { type: "object", properties: {}, additionalProperties: false }
     });
   }
@@ -1234,6 +1336,44 @@ async function readLists(db, owner, cfg) {
   ]);
   return withOmitted(buildLists(check(shopping), check(wishlist)), omittedLabels(cfg, ["shopping", "wishlist"]));
 }
+async function readMeals(db, owner, range) {
+  const rows = check(
+    await db.from("meal_plans").select("date, slot, name, prep_mode, eaten_out, prepared").eq("owner_id", owner).gte("date", range.from).lte("date", range.to).order("date")
+  );
+  return { from: range.from, to: range.to, meals: rows.map((m) => ({ date: m.date, slot: m.slot, name: m.eaten_out && !m.name ? "(mangiato fuori)" : m.name, ready: m.prep_mode === "ready", prepared: m.prepared, eaten_out: m.eaten_out })) };
+}
+async function readMovies(db, owner) {
+  const rows = check(
+    await db.from("movies").select("title, year, genres, status, watched_at, rating, liked, cinema").eq("owner_id", owner).order("created_at", { ascending: false }).limit(300)
+  );
+  return {
+    to_watch: rows.filter((m) => m.status === "to_watch").map((m) => ({ title: m.title, year: m.year, genres: m.genres, cinema: m.cinema })),
+    watched: rows.filter((m) => m.status === "watched").sort((a, b) => (b.watched_at ?? "").localeCompare(a.watched_at ?? "")).slice(0, 30).map((m) => ({ title: m.title, year: m.year, watched_at: m.watched_at, rating: m.rating, liked: m.liked }))
+  };
+}
+async function readWardrobe(db, owner, today) {
+  const [items2, outfits, plans] = await Promise.all([
+    db.from("wardrobe_items").select("id, name, category, subcategory, colors, seasons, styles, occasions, brand, warmth, status, favorite").eq("owner_id", owner).is("deleted_at", null).limit(400),
+    db.from("outfits").select("id, name, item_ids, occasions, favorite").eq("owner_id", owner).is("deleted_at", null).limit(100),
+    db.from("outfit_plans").select("date, label, outfit_id, item_ids").eq("owner_id", owner).gte("date", today).order("date").limit(60)
+  ]);
+  return { items: check(items2), outfits: check(outfits), planned: check(plans) };
+}
+async function readProposalContext(db, owner, tool, today) {
+  if (tool === "propose_meal") {
+    const rows = check(await db.from("meal_plans").select("date, slot").eq("owner_id", owner).gte("date", today));
+    return { existingMeals: rows };
+  }
+  if (tool === "propose_movie") {
+    const rows = check(await db.from("movies").select("title, year").eq("owner_id", owner).limit(1e3));
+    return { existingMovies: rows };
+  }
+  if (tool === "propose_outfit") {
+    const rows = check(await db.from("wardrobe_items").select("id, name, category").eq("owner_id", owner).is("deleted_at", null).limit(1e3));
+    return { wardrobe: rows };
+  }
+  return {};
+}
 export {
   MAX_TOOL_ROUNDS,
   WRITE_SECTION,
@@ -1254,6 +1394,10 @@ export {
   planProposal,
   readAgenda,
   readLists,
+  readMeals,
+  readMovies,
+  readProposalContext,
+  readWardrobe,
   toolOutput,
   toolsFor
 };

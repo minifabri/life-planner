@@ -9,8 +9,11 @@ import { useToast } from "@/components/ui/toast";
 import { applyProposal, type Undo } from "@/lib/assistant/apply";
 import { BRIEF_PROMPT, BRIEF_STORAGE_KEY, shouldBrief } from "@/lib/assistant/proactive";
 import { outcomeNote, type Proposal, type ProposalStatus } from "@/lib/assistant/proposals";
+import { localTimeString } from "@/lib/dates/local";
 import { useInvalidateDay, useTimezone, useToday } from "@/lib/data/hooks";
 import { useInvalidateShopping } from "@/lib/data/shopping-hooks";
+import { MOVIES_KEY } from "@/lib/data/movies";
+import { PLANS_KEY } from "@/lib/data/outfits";
 import { WISHLIST_KEY } from "@/lib/data/wishlist";
 import { AssistantError, assistantErrorMessage, sendChat, useAssistantSettings } from "@/lib/assistant/client";
 import type { ChatMessage } from "@/lib/assistant/prompt";
@@ -77,6 +80,7 @@ function Chat({ readable, canWrite, proactive }: { readable: string[]; canWrite:
     invalidateDay();
     invalidateShopping();
     void qc.invalidateQueries({ queryKey: WISHLIST_KEY });
+    for (const key of [["meals"], MOVIES_KEY, PLANS_KEY]) void qc.invalidateQueries({ queryKey: key });
   }
 
   async function undo(p: Proposal) {
@@ -94,7 +98,7 @@ function Chat({ readable, canWrite, proactive }: { readable: string[]; canWrite:
 
   async function confirm(p: Proposal) {
     try {
-      undos.current.set(p.id, await applyProposal(p, today));
+      undos.current.set(p.id, await applyProposal(p, today, localTimeString(new Date(), tz)));
       setStatus(p.id, "applied");
       refresh();
       toast({ message: "Aggiunto", actionLabel: "Annulla", onAction: () => void undo(p) });

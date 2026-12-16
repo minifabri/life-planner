@@ -84,3 +84,53 @@ export async function readLists(db: SupabaseClient, owner: string, cfg: Sections
   ]);
   return withOmitted(buildLists(check(shopping as never), check(wishlist as never)), omittedLabels(cfg, ["shopping", "wishlist"]));
 }
+
+/** I pasti del periodo (da `from` a `to`, al massimo 14 giorni). */
+export async function readMeals(db: SupabaseClient, owner: string, range: AgendaRange): Promise<object> {
+  const rows = check(
+    await db.from("meal_plans").select("date, slot, name, prep_mode, eaten_out, prepared").eq("owner_id", owner).gte("date", range.from).lte("date", range.to).order("date"),
+  ) as { date: string; slot: string; name: string; prep_mode: string; eaten_out: boolean; prepared: boolean }[];
+  return { from: range.from, to: range.to, meals: rows.map((m) => ({ date: m.date, slot: m.slot, name: m.eaten_out && !m.name ? "(mangiato fuori)" : m.name, ready: m.prep_mode === "ready", prepared: m.prepared, eaten_out: m.eaten_out })) };
+}
+
+/** Film da vedere e ultimi visti: solo le liste di chi usa l'app. */
+export async function readMovies(db: SupabaseClient, owner: string): Promise<object> {
+  const rows = check(
+    await db.from("movies").select("title, year, genres, status, watched_at, rating, liked, cinema").eq("owner_id", owner).order("created_at", { ascending: false }).limit(300),
+  ) as { title: string; year: number | null; genres: string[]; status: string; watched_at: string | null; rating: number | null; liked: string[]; cinema: boolean }[];
+  return {
+    to_watch: rows.filter((m) => m.status === "to_watch").map((m) => ({ title: m.title, year: m.year, genres: m.genres, cinema: m.cinema })),
+    watched: rows
+      .filter((m) => m.status === "watched")
+      .sort((a, b) => (b.watched_at ?? "").localeCompare(a.watched_at ?? ""))
+      .slice(0, 30)
+      .map((m) => ({ title: m.title, year: m.year, watched_at: m.watched_at, rating: m.rating, liked: m.liked })),
+  };
+}
+
+/** Capi, outfit e pianificazioni in testo: nessuna foto né percorso di immagine. */
+export async function readWardrobe(db: SupabaseClient, owner: string, today: string): Promise<object> {
+  const [items, outfits, plans] = await Promise.all([
+    db.from("wardrobe_items").select("id, name, category, subcategory, colors, seasons, styles, occasions, brand, warmth, status, favorite").eq("owner_id", owner).is("deleted_at", null).limit(400),
+    db.from("outfits").select("id, name, item_ids, occasions, favorite").eq("owner_id", owner).is("deleted_at", null).limit(100),
+    db.from("outfit_plans").select("date, label, outfit_id, item_ids").eq("owner_id", owner).gte("date", today).order("date").limit(60),
+  ]);
+  return { items: check(items), outfits: check(outfits), planned: check(plans) };
+}
+
+/** Controlli per le proposte di pasti, film e outfit (solo letture, per non duplicare e per usare id veri). */
+export async function readProposalContext(db: SupabaseClient, owner: string, tool: string, today: string) {
+  if (tool === "propose_meal") {
+    const rows = check(await db.from("meal_plans").select("date, slot").eq("owner_id", owner).gte("date", today)) as { date: string; slot: string }[];
+    return { existingMeals: rows };
+  }
+  if (tool === "propose_movie") {
+    const rows = check(await db.from("movies").select("title, year").eq("owner_id", owner).limit(1000)) as { title: string; year: number | null }[];
+    return { existingMovies: rows };
+  }
+  if (tool === "propose_outfit") {
+    const rows = check(await db.from("wardrobe_items").select("id, name, category").eq("owner_id", owner).is("deleted_at", null).limit(1000)) as { id: string; name: string | null; category: string }[];
+    return { wardrobe: rows };
+  }
+  return {};
+}

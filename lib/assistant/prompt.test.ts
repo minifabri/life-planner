@@ -20,7 +20,7 @@ describe("buildInstructions", () => {
   });
   it("senza «Modifica» dice che non modifica nulla", () => {
     let cfg = defaultSections();
-    for (const id of ["tasks", "events", "shopping", "wishlist"] as const) cfg = setAccess(cfg, id, { write: false });
+    for (const id of ["tasks", "events", "shopping", "wishlist", "meals", "movies", "wardrobe"] as const) cfg = setAccess(cfg, id, { write: false });
     const t = buildInstructions({ tone: "amichevole", sections: cfg, today: "2026-12-16", timezone: "Europe/Rome" });
     expect(t).toContain("Non modifichi nulla");
     expect(t).not.toContain("propose_");

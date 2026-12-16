@@ -48,7 +48,7 @@ export function normalizeTime(value: unknown): string | null {
 }
 
 /** Testo ripulito e accorciato; null se vuoto o se non è testo. */
-function text(value: unknown, max: number): string | null {
+export function text(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const clean = value.replace(/\s+/g, " ").trim();
   return clean ? clean.slice(0, max) : null;
@@ -68,7 +68,7 @@ function present(body: Body, key: string): boolean {
 const ATTENTION: Attention[] = ["low", "medium", "high"];
 
 /** Una data ragionevole: da un anno fa a cinque anni avanti. */
-function plausible(date: LocalDate, today: LocalDate): boolean {
+export function plausible(date: LocalDate, today: LocalDate): boolean {
   return diffDays(date, today) >= -366 && diffDays(date, today) <= 5 * 366;
 }
 
