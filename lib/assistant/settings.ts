@@ -16,7 +16,7 @@ export type AssistantSettings = {
   include_private: boolean;
   tone: AssistantTone;
   dot_side: DotSide;
-  /** Suggerimenti proattivi (scadenze, giornate piene): arrivano con un incremento successivo. */
+  /** Suggerimenti proattivi (scadenze, giornate piene): riepilogo del giorno alla prima apertura del dot (incremento 58). */
   proactive: boolean;
 };
 

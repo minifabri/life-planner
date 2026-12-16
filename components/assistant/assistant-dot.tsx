@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { applyProposal, type Undo } from "@/lib/assistant/apply";
+import { BRIEF_PROMPT, BRIEF_STORAGE_KEY, shouldBrief } from "@/lib/assistant/proactive";
 import { outcomeNote, type Proposal, type ProposalStatus } from "@/lib/assistant/proposals";
 import { useInvalidateDay, useTimezone, useToday } from "@/lib/data/hooks";
 import { useInvalidateShopping } from "@/lib/data/shopping-hooks";
@@ -40,14 +42,14 @@ export function AssistantDot() {
         <span className="size-3.5 rounded-[4px] bg-accent-fill shadow-[0_0_0_3px_var(--accent-soft)]" />
       </button>
       <Sheet title="Dot" isOpen={open} onClose={() => setOpen(false)}>
-        <Chat readable={readableNow(settings.sections).map(sectionLabel)} canWrite={writableNow(settings.sections).length > 0} />
+        <Chat proactive={settings.proactive} readable={readableNow(settings.sections).map(sectionLabel)} canWrite={writableNow(settings.sections).length > 0} />
       </Sheet>
     </>
   );
 }
 
 type Card = { proposal: Proposal; status: ProposalStatus };
-type Message = ChatMessage & { cards?: Card[] };
+type Message = ChatMessage & { cards?: Card[]; hidden?: boolean };
 
 /** Ciò che torna al modello: il testo e, per ogni proposta, come è andata (la conversazione non è salvata altrove). */
 function toWire(messages: Message[]): ChatMessage[] {
@@ -57,7 +59,7 @@ function toWire(messages: Message[]): ChatMessage[] {
   }));
 }
 
-function Chat({ readable, canWrite }: { readable: string[]; canWrite: boolean }) {
+function Chat({ readable, canWrite, proactive }: { readable: string[]; canWrite: boolean; proactive: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const undos = useRef(new Map<string, Undo>());
   const toast = useToast();
@@ -110,15 +112,23 @@ function Chat({ readable, canWrite }: { readable: string[]; canWrite: boolean })
     e.preventDefault();
     const content = text.trim();
     if (!content || busy) return;
-    const next: Message[] = [...messages, { role: "user", content }];
-    setMessages(next);
     setText("");
+    await run([...messages, { role: "user", content }]);
+  }
+
+  async function run(next: Message[], briefDay?: string) {
+    setMessages(next);
     setError(null);
     setBusy(true);
     try {
       const reply = await sendChat(toWire(next));
       const cards: Card[] = reply.proposals.map((proposal) => ({ proposal, status: "pending" }));
       setMessages([...next, { role: "assistant", content: reply.text, cards }]);
+      if (briefDay) {
+        try {
+          localStorage.setItem(BRIEF_STORAGE_KEY, briefDay);
+        } catch {}
+      }
       // «Subito, con Annulla»: salva da sé e lascia l'Annulla nel messaggio.
       for (const c of cards) if (c.proposal.mode === "direct") void confirm(c.proposal);
     } catch (err) {
@@ -129,17 +139,31 @@ function Chat({ readable, canWrite }: { readable: string[]; canWrite: boolean })
     }
   }
 
+  // Riepilogo del giorno (incremento 58): alla prima apertura del dot di oggi, se i suggerimenti sono accesi.
+  const briefed = useRef(false);
+  useEffect(() => {
+    if (briefed.current || !today) return;
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(BRIEF_STORAGE_KEY);
+    } catch {}
+    if (!shouldBrief({ proactive, readable: readable.length, lastBrief: last, today })) return;
+    briefed.current = true;
+    void run([{ role: "user", content: BRIEF_PROMPT, hidden: true }], today);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today, proactive, readable.length]);
+
   return (
     <div className="flex flex-col gap-3">
       <div role="log" aria-live="polite" aria-label="Conversazione con il dot" className="flex max-h-[50dvh] min-h-24 flex-col gap-2.5 overflow-y-auto">
-        {messages.length === 0 ? (
+        {messages.length === 0 && !busy ? (
           <p className="text-sm leading-relaxed text-text-2">
             {readable.length > 0
               ? `Ciao! Posso leggere ${readable.join(", ")} e rispondere alle tue domande, per esempio «cosa ho domani?». ${canWrite ? "Posso anche proporti cose da aggiungere: le salvo solo se confermi." : "Per ora non modifico nulla."}`
               : "Ciao! Per ora non ho accesso ai tuoi dati: puoi dare accesso alle sezioni in Impostazioni › Assistente. Intanto posso conversare."}
           </p>
         ) : (
-          messages.map((m, i) => (
+          messages.filter((m) => !m.hidden).map((m, i) => (
             <div key={i} className={`flex max-w-[90%] flex-col gap-2 ${m.role === "user" ? "self-end" : "self-start"}`}>
               <p
                 className={`whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${

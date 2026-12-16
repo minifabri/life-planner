@@ -337,7 +337,7 @@ function BehaviourSection({ settings, update }: { settings: AssistantSettings; u
       <Toggle
         id="assistant-proactive"
         label="Suggerimenti proattivi"
-        hint="In arrivo: scadenze e giornate piene compariranno come bolle del dot, mai come notifiche."
+        hint="La prima volta che apri il dot in un giorno, ti fa il riepilogo: scadenze, attività indietro, eventi di oggi e domani. Una sola richiesta al giorno a OpenAI, solo quando apri il dot; mai notifiche."
         checked={settings.proactive}
         onChange={(proactive) => update({ proactive })}
       />
