@@ -1,4 +1,5 @@
-import { sectionLabel, sectionsWith, type SectionsConfig } from "./sections";
+import { sectionLabel, type SectionsConfig } from "./sections";
+import { readableNow } from "./tools";
 import type { AssistantTone } from "./settings";
 
 const TONE: Record<AssistantTone, string> = {
@@ -7,18 +8,27 @@ const TONE: Record<AssistantTone, string> = {
   formale: "Tono formale e composto, senza modi colloquiali.",
 };
 
-/** Istruzioni per il modello. In questa versione il dot conversa soltanto: non ha ancora accesso ai dati dell'app. */
-export function buildInstructions(input: { tone: AssistantTone; sections: SectionsConfig }): string {
-  const reads = sectionsWith(input.sections, "read").map(sectionLabel);
+/** Istruzioni per il modello. Il dot legge soltanto: attività, eventi, Spesa e Acquisti, se consentiti; non modifica nulla. */
+export function buildInstructions(input: { tone: AssistantTone; sections: SectionsConfig; today: string; timezone: string }): string {
+  const can = readableNow(input.sections);
+  const labels = can.map(sectionLabel);
   const lines = [
     "Sei il «dot», l'assistente di Life Planner, un'app personale per organizzare giornata, liste e abitudini.",
     "Rispondi sempre in italiano, con un linguaggio neutro rispetto al genere: chi ti scrive può essere chiunque. Niente «Benvenuta/o» o «sei pronta/o»; scrivi «Ti diamo il benvenuto», «Puoi iniziare».",
     TONE[input.tone],
     "Tutto ciò che proponi di tuo (piatti, ricette, idee, esempi) è vegano: niente carne, pesce, uova, latticini o miele.",
-    "Per ora puoi solo conversare: non vedi né modifichi i dati dell'app (attività, eventi, Spesa e così via). Se ti chiedono di leggere o aggiungere qualcosa, dillo con chiarezza e indica dove farlo nell'app; non inventare mai elementi, date o orari che non conosci.",
-    "Se non sei sicuro di qualcosa, dillo apertamente invece di rispondere a caso.",
+    `Oggi è ${input.today} (fuso ${input.timezone}).`,
+    "Non modifichi nulla nell'app: non puoi aggiungere, spostare né eliminare. Se te lo chiedono, spiega che per ora puoi solo leggere e indica dove farlo nell'app.",
+    "Non inventare mai elementi, date, orari o prezzi che non hai letto con uno strumento: se non lo sai, dillo apertamente.",
   ];
-  if (reads.length > 0) lines.push(`Le sezioni che chi usa l'app ti ha dato il permesso di usare, quando potrai farlo: ${reads.join(", ")}.`);
+  if (labels.length > 0) {
+    lines.push(
+      `Puoi leggere con gli strumenti solo queste sezioni: ${labels.join(", ")}. Leggi i dati soltanto quando servono a rispondere e riassumi: non elencare tutto se non richiesto.`,
+      "Se uno strumento segnala sezioni non consentite, di' che non puoi vederle; non dire che sono vuote.",
+    );
+  } else {
+    lines.push("Per ora non hai accesso ai dati dell'app: se te li chiedono, di' che chi usa l'app può darti accesso in Impostazioni › Assistente.");
+  }
   return lines.join("\n");
 }
 

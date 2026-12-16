@@ -1,20 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { buildInstructions, chatModels, cleanMessages, extractText, isPlausibleApiKey, keyHint, pickDefaultModel } from "./prompt";
-import { defaultSections } from "./sections";
+import { defaultSections, setAll } from "./sections";
 import { DEFAULT_ASSISTANT_SETTINGS, dotAvailable, normalizeSettings } from "./settings";
 
 describe("buildInstructions", () => {
-  const text = buildInstructions({ tone: "sintetico", sections: defaultSections() });
+  const text = buildInstructions({ tone: "sintetico", sections: defaultSections(), today: "2026-12-16", timezone: "Europe/Rome" });
   it("è in italiano neutro, vegano e onesto sui limiti", () => {
     expect(text).toContain("italiano");
     expect(text).toContain("vegano");
-    expect(text).toContain("solo conversare");
+    expect(text).toContain("Non modifichi nulla");
+    expect(text).toContain("2026-12-16");
     expect(text).toContain("neutro rispetto al genere");
   });
   it("segue il tono e nomina le sezioni consentite", () => {
     expect(text).toContain("sintetico");
     expect(text).toContain("Attività");
     expect(text).not.toContain("Medicine");
+  });
+  it("senza sezioni leggibili dice che non ha accesso ai dati", () => {
+    const none = buildInstructions({ tone: "amichevole", sections: setAll(defaultSections(), false), today: "2026-12-16", timezone: "Europe/Rome" });
+    expect(none).toContain("non hai accesso ai dati");
+    expect(none).not.toContain("Puoi leggere con gli strumenti");
   });
 });
 

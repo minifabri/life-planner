@@ -104,8 +104,9 @@ function Consent() {
       </p>
       <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-text-2">
         <li>Funziona con un servizio esterno, OpenAI, tramite la tua chiave API personale: i messaggi che scrivi al dot partono verso OpenAI.</li>
-        <li>Con il consenso, il dot potrà leggere e modificare tutte le sezioni dell&apos;app che lasci accese, tranne Medicine e Log, che restano spente finché non le accendi tu.</li>
-        <li>Per ora il dot conversa soltanto. Leggere e modificare i tuoi dati arriva con i prossimi aggiornamenti, sempre con le scelte che fai qui.</li>
+        <li>Quando chiedi qualcosa sulla tua agenda o sulle liste, il dot legge solo ciò che serve e lo manda a OpenAI per rispondere: titoli, note, luoghi e orari di attività ed eventi, articoli della Spesa e Acquisti.</li>
+        <li>Con il consenso, il dot potrà leggere tutte le sezioni che lasci accese, tranne Medicine e Log, che restano spente finché non le accendi tu. Gli elementi riservati non si leggono mai.</li>
+        <li>Per ora il dot legge soltanto: attività, eventi, Spesa e Acquisti. Modificare i dati e le altre sezioni arrivano con i prossimi aggiornamenti, sempre con le scelte che fai qui.</li>
         <li>Per ogni sezione scegli cosa può leggere, cosa può modificare e se chiede conferma. Le modifiche avranno sempre Annulla.</li>
         <li>La chiave resta custodita sul server e non torna mai nell&apos;app.</li>
       </ul>
@@ -278,7 +279,7 @@ function AccessSection({ settings, update }: { settings: AssistantSettings; upda
   return (
     <Section
       title="Cosa può fare il dot"
-      note="Per ogni sezione scegli se il dot può leggere e se può modificare. Per ora conversa soltanto: queste scelte valgono man mano che impara a usare ogni sezione. Medicine e Log contengono dati di salute e personali, perciò partono spente."
+      note="Per ogni sezione scegli se il dot può leggere e se può modificare. Oggi sa leggere Attività, Eventi, Spesa e Acquisti; la modifica e le altre sezioni valgono man mano che impara a usarle. Medicine e Log contengono dati di salute e personali, perciò partono spente."
     >
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => update({ sections: setAll(cfg, true) })}>Accendi tutto</Button>
@@ -308,9 +309,10 @@ function AccessSection({ settings, update }: { settings: AssistantSettings; upda
       <Toggle
         id="assistant-private"
         label="Includi gli elementi riservati"
-        hint="Attività ed eventi segnati come riservati restano fuori, a meno che tu non li accenda qui."
-        checked={settings.include_private}
-        onChange={(include_private) => update({ include_private })}
+        hint="Per ora le attività e gli eventi riservati restano sempre fuori dal dot, come per il GPT di ChatGPT."
+        checked={false}
+        disabled
+        onChange={() => undefined}
       />
     </Section>
   );

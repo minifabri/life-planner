@@ -5,12 +5,14 @@ import { useRef, useState, type FormEvent } from "react";
 import { Sheet } from "@/components/ui/sheet";
 import { AssistantError, assistantErrorMessage, sendChat, useAssistantSettings } from "@/lib/assistant/client";
 import type { ChatMessage } from "@/lib/assistant/prompt";
+import { sectionLabel } from "@/lib/assistant/sections";
+import { readableNow } from "@/lib/assistant/tools";
 import { dotAvailable } from "@/lib/assistant/settings";
 
 /**
  * Il «dot»: bolla fissa in basso (D85), visibile solo con consenso, assistente acceso e chiave collegata.
  * Neutro, non viola pieno (che resta all'azione principale): un cerchio con il punto dell'app dentro.
- * In questa versione conversa soltanto; la conversazione resta in memoria finché non si chiude l'app.
+ * Legge soltanto, e solo le sezioni consentite (incremento 56); la conversazione resta in memoria finché non si chiude l'app.
  */
 export function AssistantDot() {
   const { data: settings } = useAssistantSettings();
@@ -30,13 +32,13 @@ export function AssistantDot() {
         <span className="size-3.5 rounded-[4px] bg-accent-fill shadow-[0_0_0_3px_var(--accent-soft)]" />
       </button>
       <Sheet title="Dot" isOpen={open} onClose={() => setOpen(false)}>
-        <Chat />
+        <Chat readable={readableNow(settings.sections).map(sectionLabel)} />
       </Sheet>
     </>
   );
 }
 
-function Chat() {
+function Chat({ readable }: { readable: string[] }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,9 @@ function Chat() {
       <div role="log" aria-live="polite" aria-label="Conversazione con il dot" className="flex max-h-[50dvh] min-h-24 flex-col gap-2.5 overflow-y-auto">
         {messages.length === 0 ? (
           <p className="text-sm leading-relaxed text-text-2">
-            Ciao! Per ora posso conversare: chiedimi idee, aiuto con un testo o come usare l&apos;app. Non vedo ancora i tuoi dati.
+            {readable.length > 0
+              ? `Ciao! Posso leggere ${readable.join(", ")} e rispondere alle tue domande, per esempio «cosa ho domani?». Per ora non modifico nulla.`
+              : "Ciao! Per ora non ho accesso ai tuoi dati: puoi dare accesso alle sezioni in Impostazioni › Assistente. Intanto posso conversare."}
           </p>
         ) : (
           messages.map((m, i) => (
