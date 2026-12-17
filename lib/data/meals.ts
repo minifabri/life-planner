@@ -4,6 +4,7 @@ import {
   addMealOps,
   hideIdeaOp,
   normalizeMealName,
+  reminderSchedule,
   rememberMealOp,
   removeMealOps,
   renameMealOps,
@@ -90,10 +91,13 @@ export async function addMeal(
   nutrients?: Nutrient[] | null,
   out = false,
   condiments = "",
-): Promise<void> {
+): Promise<MealPlan> {
   const meal = { id: uuidv7(), date, slot, name, prep_mode: out ? ("ready" as const) : mode, eaten_out: out, condiments };
+  const taskId = uuidv7();
   const memory = out ? (name && nutrients !== undefined ? await nutrientsOps(slot, name, "ready", nutrients) : []) : await rememberOps(slot, name, mode, new Date().toISOString(), nutrients);
-  await commit([...addMealOps(meal, uuidv7(), clock), ...memory]);
+  await commit([...addMealOps(meal, taskId, clock), ...memory]);
+  // Restituisce il pasto com'è stato salvato, con l'attività di preparazione se è nata: serve a chi vuole annullare.
+  return { ...meal, prepared: false, prepared_at: null, reminder_task_id: meal.prep_mode === "to_prep" && reminderSchedule(date, slot, clock) ? taskId : null };
 }
 
 export async function setMealMode(meal: MealPlan, mode: PrepMode, clock: Clock): Promise<void> {

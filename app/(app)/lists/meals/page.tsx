@@ -148,7 +148,7 @@ export default function MealsPage() {
   const sheetIdeas = editing && !editingMeal && editing.slot !== "extra" && editing.date >= today ? ideasFor(editing.date, editing.slot) : [];
 
   function addIdea(idea: Idea) {
-    run(() => addMeal(day, idea.slot, idea.name, idea.mode, clock()));
+    run(async () => void (await addMeal(day, idea.slot, idea.name, idea.mode, clock())));
     toast({ message: `Aggiunto: ${SLOT_LABEL[idea.slot].toLowerCase()} di ${day === today ? "oggi" : weekdayName(day)}` });
   }
 
@@ -306,7 +306,7 @@ export default function MealsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => run(() => addMeal(day, slot, "", "ready", clock(), undefined, true))}
+                      onClick={() => run(async () => void (await addMeal(day, slot, "", "ready", clock(), undefined, true)))}
                       aria-label={`${SLOT_LABEL[slot]}: mangiato fuori`}
                       className="flex min-h-11 items-center rounded-lg px-2.5 text-sm text-text-3 hover:bg-surface-2 hover:text-text"
                     >
@@ -362,7 +362,7 @@ export default function MealsPage() {
           onAdd={(name, mode, nutrients, out, condiments) => {
             const { date, slot } = editing;
             setEditing(null);
-            run(() => addMeal(date, slot, name, mode, clock(), nutrients, out, condiments));
+            run(async () => void (await addMeal(date, slot, name, mode, clock(), nutrients, out, condiments)));
           }}
           onSave={(name, out, condiments, nutrients) => {
             setEditing(null);

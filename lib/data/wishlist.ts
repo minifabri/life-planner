@@ -31,12 +31,12 @@ export type WishlistInput = Pick<
 > &
   Partial<Pick<WishlistItem, "garment" | "colors" | "styles">>;
 
-export async function createWishlistItems(inputs: (WishlistInput & Partial<Pick<WishlistItem, "source" | "metadata_fetched_at">>)[]): Promise<void> {
-  if (inputs.length === 0) return;
+export async function createWishlistItems(inputs: (WishlistInput & Partial<Pick<WishlistItem, "source" | "metadata_fetched_at">>)[]): Promise<string[]> {
+  if (inputs.length === 0) return [];
   const list = await listId("wishlist");
-  await commit(
-    inputs.map((input): Op => ({ kind: "insert", table: "wishlist_items", row: { id: uuidv7(), list_id: list, source: input.url ? "link" : "manual", ...input } })),
-  );
+  const rows = inputs.map((input) => ({ id: uuidv7(), list_id: list, source: input.url ? ("link" as const) : ("manual" as const), ...input }));
+  await commit(rows.map((row): Op => ({ kind: "insert", table: "wishlist_items", row })));
+  return rows.map((r) => r.id);
 }
 
 export async function importRows(rows: ImportRow[]): Promise<void> {
