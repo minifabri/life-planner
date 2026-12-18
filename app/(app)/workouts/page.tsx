@@ -25,7 +25,7 @@ export default function WorkoutsPage() {
   const failed = query.data === undefined && (offline || query.isError);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-5 py-5 md:px-10 md:py-7">
+    <div className="mx-auto flex w-full max-w-3xl lg:max-w-4xl flex-col gap-6 px-5 py-5 md:px-10 md:py-7">
       <Link href="/today" className="-ml-2.5 -mb-3 flex min-h-11 items-center gap-1 self-start rounded-lg px-2.5 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
         <Icon name="chevronLeft" size={16} />
         Oggi

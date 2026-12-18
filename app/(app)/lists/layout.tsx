@@ -3,7 +3,7 @@ import { SegmentedNav } from "@/components/ui/segmented-nav";
 
 export default function ListsLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-5 md:px-10 md:py-7">
+    <div className="mx-auto flex w-full max-w-3xl lg:max-w-4xl flex-col gap-5 px-5 py-5 md:px-10 md:py-7">
       <SegmentedNav
         label="Liste"
         items={[

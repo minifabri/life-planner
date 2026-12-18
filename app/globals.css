@@ -208,6 +208,30 @@ body {
   display: none;
 }
 
+/* Tablet in orizzontale e desktop: i fogli diventano un pannello laterale destro
+   e il contenuto si sposta a sinistra per restare visibile accanto al dettaglio. */
+:root {
+  --side-panel-w: 400px;
+}
+@keyframes side-panel-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (min-width: 64rem) {
+  .side-panel {
+    animation: side-panel-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    box-shadow: -12px 0 32px -16px var(--scrim);
+  }
+  .app-main {
+    transition: padding-right 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html[data-side-panel] .app-main {
+    padding-right: var(--side-panel-w);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

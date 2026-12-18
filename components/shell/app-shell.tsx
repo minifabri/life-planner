@@ -132,7 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <main className="flex-1 pb-[calc(88px+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] md:pb-0">
+        <main className="app-main flex-1 pb-[calc(88px+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] md:pb-0">
           <SyncStatus />
           {/* Mobile: la ricerca si apre dall'icona in alto, da qualsiasi schermata. */}
           <div className="-mb-5 flex justify-end px-2.5 pt-1 md:hidden">
